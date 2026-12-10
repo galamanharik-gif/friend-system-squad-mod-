@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "friendsystemmod",
+  "version": "${version}",
+  "name": "FriendSystemMod",
+  "description": "Compact resizable Tactical Nexus UI, fixed 3D world pings & beams, 6-sector radial wheel, plugin-less friend system for Fabric 1.21.4.",
+  "authors": [
+    "FriendSystemMod Team"
+  ],
+  "contact": {
+    "sources": "https://github.com/example/FriendSystemMod"
+  },
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.friendsystemmod.FriendSystemModClient"
+    ]
+  },
+  "mixins": [
+    "friendsystemmod.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.10",
+    "minecraft": "~1.21.4",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

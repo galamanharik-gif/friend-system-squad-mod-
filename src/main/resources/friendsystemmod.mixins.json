@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.friendsystemmod.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "ChatHudMixin",
+    "FriendNameplateMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
