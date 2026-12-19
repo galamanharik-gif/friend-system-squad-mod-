@@ -108,7 +108,6 @@ public class PingManager {
         if (!canPlaceLocalPing(now)) return;
 
         String author = client.player.getName().getString();
-        // Keep only one active ping per player: remove previous ping from this author
         activePings.removeIf(p -> p.author().equalsIgnoreCase(author));
 
         int color = (type == PingType.WAYPOINT) ? config.getAccentColor() : type.defaultColor;
@@ -123,14 +122,14 @@ public class PingManager {
                 color
         );
 
-        String payload = String.format(Locale.ROOT, "%s%s:%.1f:%.1f:%.1f:%s",
-                FriendManager.PREFIX_PING, type.name(), x, y, z, label.replace(":", " "));
-        friendManager.broadcastToFriends(payload);
+        String coords = String.format(Locale.ROOT, "%.1f %.1f %.1f", x, y, z).replace(".", "_");
+        String cleanLabel = label.replaceAll("[^a-zA-Zа-яА-ЯёЁ0-9_-]", "");
+        if (cleanLabel.isEmpty()) cleanLabel = type.name();
+        friendManager.broadcastSafeToFriends(FriendManager.PREFIX_PING, type.name() + " " + coords + " " + cleanLabel);
     }
 
     public void receiveRemotePing(String author, String rawPayload) {
-        if (!rawPayload.startsWith(FriendManager.PREFIX_PING)) return;
-        String[] parts = rawPayload.substring(FriendManager.PREFIX_PING.length()).split(":", 5);
+        String[] parts = rawPayload.trim().split("\\s+", 5);
         if (parts.length >= 4) {
             try {
                 PingType type;
@@ -139,9 +138,9 @@ public class PingManager {
                 } catch (IllegalArgumentException e) {
                     type = PingType.WAYPOINT;
                 }
-                double x = Double.parseDouble(parts[1]);
-                double y = Double.parseDouble(parts[2]);
-                double z = Double.parseDouble(parts[3]);
+                double x = Double.parseDouble(parts[1].replace("_", "."));
+                double y = Double.parseDouble(parts[2].replace("_", "."));
+                double z = Double.parseDouble(parts[3].replace("_", "."));
                 String label = parts.length >= 5 && !parts[4].isBlank() ? parts[4] : type.title;
                 int color = (type == PingType.WAYPOINT) ? config.getSecondaryColor() : type.defaultColor;
 
