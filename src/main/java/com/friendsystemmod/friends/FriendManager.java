@@ -1,178 +1,198 @@
 package com.friendsystemmod.friends;
 
-import com.friendsystemmod.config.ModConfig;
 import com.friendsystemmod.gui.ToastManager;
+import com.friendsystemmod.pings.PingManager;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.reflect.TypeToken;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.PlayerListEntry;
-import net.minecraft.sound.SoundEvents;
 
-import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
+import java.io.File;
+import java.io.FileReader;
+import java.io.FileWriter;
+import java.lang.reflect.Type;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 public class FriendManager {
-    public static final String PREFIX_REQ = "FSM_REQ";
-    public static final String PREFIX_ACC = "FSM_ACC";
-    public static final String PREFIX_PING = "FSM_PING:";
-    public static final String PREFIX_HP = "FSM_HP:";
 
-    public record FriendTelemetry(String name, float hp, float maxHp, double x, double y, double z, long lastSeenMs) {}
+    private static final FriendManager INSTANCE = new FriendManager();
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private final File saveFile;
 
-    private final ModConfig config;
-    private final ToastManager toastManager;
-    private final Set<String> incomingRequests = Collections.newSetFromMap(new ConcurrentHashMap<>());
-    private final Set<String> outgoingRequests = Collections.newSetFromMap(new ConcurrentHashMap<>());
-    private final Map<String, FriendTelemetry> telemetryMap = new ConcurrentHashMap<>();
-    private int tickCounter = 0;
+    private final List<String> friends = new ArrayList<>();
+    private final Set<String> incomingRequests = new HashSet<>();
+    private final Set<String> outgoingRequests = new HashSet<>();
 
-    public FriendManager(ModConfig config, ToastManager toastManager) {
-        this.config = config;
-        this.toastManager = toastManager;
+    private FriendManager() {
+        File configDir = FabricLoader.getInstance().getConfigDir().toFile();
+        this.saveFile = new File(configDir, "friendsystemmod_friends.json");
+        loadFriends();
     }
+
+    public static FriendManager getInstance() {
+        return INSTANCE;
+    }
+
+    // --- Геттеры для интерфейса (GUI) ---
 
     public List<String> getFriends() {
-        return config.friends;
+        return friends;
     }
 
-    public Set<String> getIncomingRequests() {
-        return incomingRequests;
+    public List<String> getIncomingRequests() {
+        return new ArrayList<>(incomingRequests);
     }
 
-    public Set<String> getOutgoingRequests() {
-        return outgoingRequests;
+    public List<String> getOutgoingRequests() {
+        return new ArrayList<>(outgoingRequests);
     }
 
-    public Map<String, FriendTelemetry> getTelemetryMap() {
-        return telemetryMap;
+    public boolean isFriend(String name) {
+        if (name == null) return false;
+        return friends.stream().anyMatch(f -> f.equalsIgnoreCase(name));
     }
 
-    public boolean isFriend(String playerName) {
-        if (playerName == null) return false;
-        for (String f : config.friends) {
-            if (f.equalsIgnoreCase(playerName)) return true;
-        }
-        return false;
+    public boolean hasIncomingRequest(String name) {
+        return incomingRequests.stream().anyMatch(r -> r.equalsIgnoreCase(name));
     }
+
+    public boolean hasOutgoingRequest(String name) {
+        return outgoingRequests.stream().anyMatch(r -> r.equalsIgnoreCase(name));
+    }
+
+    // --- Действия с друзьями и заявками ---
 
     public void sendFriendRequest(String targetName) {
-        if (targetName == null || targetName.isBlank()) return;
-        String clean = targetName.trim();
-        if (isFriend(clean)) return;
-        outgoingRequests.add(clean);
-        sendWhisper(clean, PREFIX_REQ);
-        toastManager.push("Заявка отправлена", "Игроку " + clean, clean, config.getAccentColor());
-    }
+        if (targetName == null || targetName.isBlank() || isFriend(targetName)) return;
 
-    public void acceptFriendRequest(String requesterName) {
-        if (requesterName == null || requesterName.isBlank()) return;
-        String clean = requesterName.trim();
-        if (!isFriend(clean)) {
-            config.friends.add(clean);
-            config.save();
+        // Если игрок уже кинул заявку нам — сразу принимаем её автоматически
+        if (hasIncomingRequest(targetName)) {
+            acceptFriendRequest(targetName);
+            return;
         }
-        incomingRequests.removeIf(r -> r.equalsIgnoreCase(clean));
-        outgoingRequests.removeIf(r -> r.equalsIgnoreCase(clean));
-        sendWhisper(clean, PREFIX_ACC);
-        toastManager.push("Друг добавлен", clean + " в отряде", clean, 0xFF10B981);
+
+        outgoingRequests.add(targetName);
+        FriendNetworkHandler.getInstance().sendPacket(targetName, "REQ", "invite");
+        ToastManager.show("Заявка отправлена", "Ожидаем ответ от " + targetName);
     }
 
-    public void declineFriendRequest(String requesterName) {
-        incomingRequests.removeIf(r -> r.equalsIgnoreCase(requesterName));
+    public void acceptFriendRequest(String senderName) {
+        incomingRequests.removeIf(r -> r.equalsIgnoreCase(senderName));
+        addFriendDirect(senderName);
+        // Отправляем подтверждение другу, чтобы вы появились у него в списке
+        FriendNetworkHandler.getInstance().sendPacket(senderName, "ACC", "accepted");
+        ToastManager.show("Друг добавлен", senderName + " теперь в списке друзей");
+    }
+
+    public void declineFriendRequest(String senderName) {
+        incomingRequests.removeIf(r -> r.equalsIgnoreCase(senderName));
+        FriendNetworkHandler.getInstance().sendPacket(senderName, "DENY", "declined");
     }
 
     public void removeFriend(String friendName) {
-        config.friends.removeIf(f -> f.equalsIgnoreCase(friendName));
-        telemetryMap.keySet().removeIf(k -> k.equalsIgnoreCase(friendName));
-        config.save();
+        friends.removeIf(f -> f.equalsIgnoreCase(friendName));
+        FriendNetworkHandler.getInstance().sendPacket(friendName, "DEL", "removed");
+        saveFriends();
     }
 
-    public void sendWhisper(String targetPlayer, String payload) {
+    public void addFriendDirect(String name) {
+        if (!isFriend(name)) {
+            friends.add(name);
+            saveFriends();
+        }
+    }
+
+    // --- Отправка 3D-меток друзьям ---
+
+    public void sendPing(double x, double y, double z, String pingType) {
+        for (String friend : friends) {
+            String coords = String.format("%.1f;%.1f;%.1f;%s", x, y, z, pingType);
+            FriendNetworkHandler.getInstance().sendPacket(friend, "PING", coords);
+        }
+    }
+
+    // --- Обработка всех входящих пакетов от ChatHudMixin ---
+
+    public void handleIncomingPacket(String type, String sender, String payload) {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null || client.getNetworkHandler() == null) return;
-        if (targetPlayer.equalsIgnoreCase(client.player.getName().getString())) return;
-        client.getNetworkHandler().sendChatCommand("msg " + targetPlayer + " " + payload);
-    }
-
-    public void broadcastToFriends(String payload) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.getNetworkHandler() == null) return;
-        Collection<PlayerListEntry> entries = client.getNetworkHandler().getPlayerList();
-        for (String friend : config.friends) {
-            boolean online = entries.stream().anyMatch(e -> e.getProfile().getName().equalsIgnoreCase(friend));
-            if (online) {
-                sendWhisper(friend, payload);
-            }
-        }
-    }
-
-    public boolean handleIncomingProtocolMessage(String sender, String rawMessage) {
-        if (sender == null || rawMessage == null) return false;
-        String msg = rawMessage.trim();
-        MinecraftClient client = MinecraftClient.getInstance();
-
-        if (msg.equals(PREFIX_REQ)) {
-            if (!isFriend(sender)) {
-                incomingRequests.add(sender);
-                playNotificationSound(client, true);
-                toastManager.push("Заявка в друзья", sender + " (Right Alt)", sender, 0xFFFBBF24);
-            }
-            return true;
-        }
-
-        if (msg.equals(PREFIX_ACC)) {
-            if (!isFriend(sender)) {
-                config.friends.add(sender);
-                config.save();
-            }
-            incomingRequests.removeIf(r -> r.equalsIgnoreCase(sender));
-            outgoingRequests.removeIf(r -> r.equalsIgnoreCase(sender));
-            playNotificationSound(client, true);
-            toastManager.push("Заявка принята!", sender + " теперь друг", sender, 0xFF10B981);
-            return true;
-        }
-
-        if (msg.startsWith(PREFIX_HP)) {
-            String[] parts = msg.substring(PREFIX_HP.length()).split(":");
-            if (parts.length >= 5) {
-                try {
-                    float hp = Float.parseFloat(parts[0]);
-                    float maxHp = Float.parseFloat(parts[1]);
-                    double x = Double.parseDouble(parts[2]);
-                    double y = Double.parseDouble(parts[3]);
-                    double z = Double.parseDouble(parts[4]);
-                    telemetryMap.put(sender, new FriendTelemetry(sender, hp, maxHp, x, y, z, System.currentTimeMillis()));
-                } catch (NumberFormatException ignored) {
-                }
-            }
-            return true;
-        }
-
-        return false;
-    }
-
-    public void tick(MinecraftClient client) {
         if (client.player == null) return;
-        tickCounter++;
-        if (tickCounter % 35 == 0 && !config.friends.isEmpty()) {
-            String payload = String.format(Locale.ROOT, "%s%.1f:%.1f:%.1f:%.1f:%.1f",
-                    PREFIX_HP,
-                    client.player.getHealth() + client.player.getAbsorptionAmount(),
-                    client.player.getMaxHealth(),
-                    client.player.getX(),
-                    client.player.getY(),
-                    client.player.getZ());
-            broadcastToFriends(payload);
-        }
 
-        long now = System.currentTimeMillis();
-        telemetryMap.values().removeIf(t -> now - t.lastSeenMs() > 15_000L);
+        String myName = client.player.getName().getString();
+        // Игнорируем собственные сообщения, если сервер дублирует их нам в чат
+        if (sender.equalsIgnoreCase(myName)) return;
+
+        switch (type) {
+            case "REQ":
+                // Если мы уже кидали ему заявку — сразу дружимся
+                if (hasOutgoingRequest(sender)) {
+                    outgoingRequests.removeIf(r -> r.equalsIgnoreCase(sender));
+                    addFriendDirect(sender);
+                    FriendNetworkHandler.getInstance().sendPacket(sender, "ACC", "accepted");
+                    ToastManager.show("Новый друг!", sender + " теперь ваш друг");
+                } else if (!isFriend(sender) && !hasIncomingRequest(sender)) {
+                    incomingRequests.add(sender);
+                    ToastManager.show("Заявка в друзья", "Игрок " + sender + " хочет добавить вас");
+                }
+                break;
+
+            case "ACC":
+                outgoingRequests.removeIf(r -> r.equalsIgnoreCase(sender));
+                if (!isFriend(sender)) {
+                    addFriendDirect(sender);
+                    ToastManager.show("Заявка принята!", sender + " принял вашу заявку");
+                }
+                break;
+
+            case "DENY":
+                outgoingRequests.removeIf(r -> r.equalsIgnoreCase(sender));
+                ToastManager.show("Заявка отклонена", sender + " отклонил запрос");
+                break;
+
+            case "DEL":
+                friends.removeIf(f -> f.equalsIgnoreCase(sender));
+                saveFriends();
+                break;
+
+            case "PING":
+                String[] parts = payload.split(";");
+                if (parts.length >= 3) {
+                    try {
+                        double x = Double.parseDouble(parts[0].replace(",", "."));
+                        double y = Double.parseDouble(parts[1].replace(",", "."));
+                        double z = Double.parseDouble(parts[2].replace(",", "."));
+                        String pType = parts.length >= 4 ? parts[3] : "DEFAULT";
+                        PingManager.getInstance().addRemotePing(sender, x, y, z, pType);
+                    } catch (NumberFormatException ignored) {}
+                }
+                break;
+        }
     }
 
-    public void playNotificationSound(MinecraftClient client, boolean friendAlert) {
-        if (!config.soundNotifications || client.player == null) return;
-        client.player.playSound(
-                friendAlert ? SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP : SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(),
-                0.75f,
-                friendAlert ? 1.35f : 1.55f
-        );
+    // --- Сохранение и загрузка списка друзей ---
+
+    public void saveFriends() {
+        try (FileWriter writer = new FileWriter(saveFile)) {
+            GSON.toJson(friends, writer);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private void loadFriends() {
+        if (!saveFile.exists()) return;
+        try (FileReader reader = new FileReader(saveFile)) {
+            Type listType = new TypeToken<ArrayList<String>>() {}.getType();
+            List<String> loaded = GSON.fromJson(reader, listType);
+            if (loaded != null) {
+                friends.clear();
+                friends.addAll(loaded);
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
     }
 }
