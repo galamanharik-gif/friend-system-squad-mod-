@@ -4,11 +4,13 @@ import com.friendsystemmod.config.ModConfig;
 import com.friendsystemmod.friends.FriendManager;
 import com.friendsystemmod.gui.ToastManager;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.sound.PositionedSoundInstance;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.mob.HostileEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.projectile.ProjectileUtil;
+import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.hit.HitResult;
@@ -59,6 +61,16 @@ public class PingManager {
 
     public List<PingMarker> getActivePings() { return activePings; }
 
+    private void playPingSound(boolean isRemote) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.getSoundManager() != null) {
+            float pitch = isRemote ? 1.4f : 1.8f;
+            client.getSoundManager().play(
+                PositionedSoundInstance.master(SoundEvents.BLOCK_NOTE_BLOCK_BELL.value(), pitch, 0.7f)
+            );
+        }
+    }
+
     public void tick() {
         activePings.removeIf(p -> p.isExpired(config.pingLifetimeSeconds));
         long now = System.currentTimeMillis();
@@ -96,6 +108,7 @@ public class PingManager {
         int color = (type == PingType.WAYPOINT) ? config.getAccentColor() : type.defaultColor;
         activePings.add(new PingMarker(author, type, label, x, y, z, now, color));
 
+        playPingSound(false);
         toastManager.push(type.icon + " " + label, String.format(Locale.ROOT, "%.0f, %.0f, %.0f", x, y, z), author, color);
 
         String rawCoords = String.format(Locale.ROOT, "%.1f_%.1f_%.1f", x, y, z);
@@ -124,6 +137,7 @@ public class PingManager {
 
                 activePings.removeIf(p -> p.author().equalsIgnoreCase(author));
                 activePings.add(new PingMarker(author, type, label, x, y, z, System.currentTimeMillis(), color));
+                playPingSound(true);
                 toastManager.push(type.icon + " " + label, "От: " + author, author, color);
             } catch (NumberFormatException ignored) {}
         }
