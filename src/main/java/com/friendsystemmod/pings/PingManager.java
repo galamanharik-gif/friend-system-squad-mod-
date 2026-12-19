@@ -68,6 +68,9 @@ public class PingManager {
     }
 
     private boolean canPlaceLocalPing(long now) {
+        if (!localPingTimestamps.isEmpty() && now - localPingTimestamps.peekLast() < 200L) {
+            return false;
+        }
         while (!localPingTimestamps.isEmpty() && now - localPingTimestamps.peekFirst() > RATE_WINDOW_MS) {
             localPingTimestamps.pollFirst();
         }
@@ -173,4 +176,3 @@ public class PingManager {
         addLocalPingAndBroadcast(detectedType, targetPos.x, targetPos.y, targetPos.z, label);
     }
 }
-
