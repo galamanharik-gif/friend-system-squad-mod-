@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
 @Mixin(ChatHud.class)
 public class ChatHudMixin {
 
-    private static final Pattern UNIVERSAL_FSM_PACKET = Pattern.compile("\\[FSM\\|([A-Za-z0-9_]{2,16})\\|([^\\]]+)\\]");
+    private static final Pattern SAFE_FSM_PACKET = Pattern.compile("\\b(fsmreq|fsmacc|fsmhp|fsmping)\\s+([A-Za-z0-9_]{2,16})(?:\\s+(.+))?$");
 
     @Inject(
             method = "addMessage(Lnet/minecraft/text/Text;)V",
@@ -26,14 +26,18 @@ public class ChatHudMixin {
     private void friendsystemmod$interceptProtocolWhispers(Text message, CallbackInfo ci) {
         if (message == null) return;
 
-        String cleanText = message.getString().replaceAll("§.", "");
+        String cleanText = message.getString().replaceAll("§.", "").trim();
 
-        if (!cleanText.contains("[FSM|")) return;
+        if (!cleanText.contains("fsmreq ") && !cleanText.contains("fsmacc ")
+                && !cleanText.contains("fsmhp ") && !cleanText.contains("fsmping ")) {
+            return;
+        }
 
-        Matcher matcher = UNIVERSAL_FSM_PACKET.matcher(cleanText);
+        Matcher matcher = SAFE_FSM_PACKET.matcher(cleanText);
         if (matcher.find()) {
-            String sender = matcher.group(1).trim();
-            String body = matcher.group(2).trim();
+            String type = matcher.group(1).trim();
+            String sender = matcher.group(2).trim();
+            String payload = matcher.group(3) != null ? matcher.group(3).trim() : "";
 
             MinecraftClient client = MinecraftClient.getInstance();
             String myName = (client.player != null) ? client.player.getName().getString() : "";
@@ -41,10 +45,10 @@ public class ChatHudMixin {
             if (!sender.equalsIgnoreCase(myName)) {
                 FriendManager fm = FriendSystemModClient.getFriendManager();
                 if (fm != null) {
-                    if (body.startsWith(FriendManager.PREFIX_PING) && FriendSystemModClient.getPingManager() != null) {
-                        FriendSystemModClient.getPingManager().receiveRemotePing(sender, body);
+                    if (type.equals("fsmping") && FriendSystemModClient.getPingManager() != null) {
+                        FriendSystemModClient.getPingManager().receiveRemotePing(sender, payload);
                     } else {
-                        fm.handleIncomingProtocolMessage(sender, body);
+                        fm.handleIncomingSafePacket(type, sender, payload);
                     }
                 }
             }
