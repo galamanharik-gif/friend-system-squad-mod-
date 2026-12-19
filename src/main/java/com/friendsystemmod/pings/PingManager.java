@@ -66,7 +66,7 @@ public class PingManager {
         if (client.getSoundManager() != null) {
             float pitch = isRemote ? 1.4f : 1.8f;
             client.getSoundManager().play(
-                PositionedSoundInstance.master(SoundEvents.BLOCK_NOTE_BLOCK_BELL.value(), pitch, 0.7f)
+                PositionedSoundInstance.master(SoundEvents.BLOCK_NOTE_BLOCK_BELL.value(), pitch, 0.75f)
             );
         }
     }
@@ -80,7 +80,7 @@ public class PingManager {
     }
 
     private boolean canPlaceLocalPing(long now) {
-        if (!localPingTimestamps.isEmpty() && now - localPingTimestamps.peekLast() < 200L) {
+        if (!localPingTimestamps.isEmpty() && now - localPingTimestamps.peekLast() < 150L) {
             return false;
         }
         while (!localPingTimestamps.isEmpty() && now - localPingTimestamps.peekFirst() > RATE_WINDOW_MS) {
@@ -148,7 +148,7 @@ public class PingManager {
         Vec3d eyePos = client.player.getCameraPosVec(1.0f);
         Vec3d lookVec = client.player.getRotationVec(1.0f);
         Vec3d endPos = eyePos.add(lookVec.multiply(maxRange));
-        Box box = client.player.getBoundingBox().stretch(lookVec.multiply(maxRange)).expand(1.0);
+        Box box = client.player.getBoundingBox().stretch(lookVec.multiply(maxRange)).expand(0.5);
         EntityHitResult entityHit = ProjectileUtil.raycast(client.player, eyePos, endPos, box,
                 e -> e instanceof PlayerEntity && !e.isSpectator() && e != client.player, maxRange * maxRange);
         return (entityHit != null && entityHit.getEntity() instanceof PlayerEntity player) ? player : null;
@@ -162,17 +162,19 @@ public class PingManager {
         Vec3d endPos = eyePos.add(lookVec.multiply(maxRange));
 
         HitResult blockHit = client.player.raycast(maxRange, 1.0f, false);
+        double hitDistSq = maxRange * maxRange;
         Vec3d targetPos = endPos;
         PingType detectedType = forcedType != null ? forcedType : PingType.WAYPOINT;
         String label = detectedType.title;
 
         if (blockHit instanceof BlockHitResult bhr && bhr.getType() == HitResult.Type.BLOCK) {
             targetPos = bhr.getPos().add(0.0, 0.25, 0.0);
+            hitDistSq = eyePos.squaredDistanceTo(bhr.getPos());
         }
 
-        Box box = client.player.getBoundingBox().stretch(lookVec.multiply(maxRange)).expand(1.0);
+        Box box = client.player.getBoundingBox().stretch(lookVec.multiply(maxRange)).expand(0.35);
         EntityHitResult entityHit = ProjectileUtil.raycast(client.player, eyePos, endPos, box,
-                e -> !e.isSpectator() && e != client.player, maxRange * maxRange);
+                e -> !e.isSpectator() && e != client.player, hitDistSq);
         if (entityHit != null) {
             Entity hitEntity = entityHit.getEntity();
             targetPos = hitEntity.getPos().add(0.0, hitEntity.getHeight() + 0.35, 0.0);
