@@ -27,6 +27,7 @@ public class FriendManager {
 
     private final Queue<String> whisperQueue = new ConcurrentLinkedQueue<>();
     private long lastWhisperSentMs = 0L;
+    public static volatile long lastModAutoWhisperMs = 0L;
     private static final long WHISPER_COOLDOWN_MS = 1250L;
     private int tickCounter = 0;
 
