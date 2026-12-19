@@ -1,150 +1,176 @@
-    public void sendFriendRequest(String targetName) {
-        if (targetName == null || targetName.isBlank()) return;
-        String clean = targetName.trim();
-        if (isFriend(clean)) return;
-        if (incomingRequests.stream().anyMatch(r -> r.equalsIgnoreCase(clean))) {
-            acceptFriendRequest(clean);
-            return;
-        }
-        outgoingRequests.add(clean);
-        sendWhisperPriority(clean, PREFIX_REQ, "");
-        toastManager.push("Заявка отправлена", "Игроку " + clean, clean, config.getAccentColor());
-    }
+package com.friendsystemmod.pings;
 
-    public void acceptFriendRequest(String requesterName) {
-        if (requesterName == null || requesterName.isBlank()) return;
-        String clean = requesterName.trim();
-        if (!isFriend(clean)) {
-            config.friends.add(clean);
-            config.save();
-        }
-        incomingRequests.removeIf(r -> r.equalsIgnoreCase(clean));
-        outgoingRequests.removeIf(r -> r.equalsIgnoreCase(clean));
-        sendWhisperPriority(clean, PREFIX_ACC, "");
-        toastManager.push("Друг добавлен", clean + " в отряде", clean, 0xFF10B981);
-    }
+import com.friendsystemmod.config.ModConfig;
+import com.friendsystemmod.friends.FriendManager;
+import com.friendsystemmod.gui.ToastManager;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.ItemEntity;
+import net.minecraft.entity.mob.HostileEntity;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.entity.projectile.ProjectileUtil;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.EntityHitResult;
+import net.minecraft.util.hit.HitResult;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Vec3d;
 
-    public void declineFriendRequest(String requesterName) {
-        incomingRequests.removeIf(r -> r.equalsIgnoreCase(requesterName));
-    }
+import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
 
-    public void removeFriend(String friendName) {
-        config.friends.removeIf(f -> f.equalsIgnoreCase(friendName));
-        telemetryMap.keySet().removeIf(k -> k.equalsIgnoreCase(friendName));
-        config.save();
-    }
+public class PingManager {
+    private static final int MAX_PINGS_PER_WINDOW = 5;
+    private static final long RATE_WINDOW_MS = 10_000L;
 
-    private void sendWhisperPriority(String targetPlayer, String type, String data) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null || client.getNetworkHandler() == null) return;
-        String myName = client.player.getName().getString();
-        if (targetPlayer.equalsIgnoreCase(myName)) return;
-        String packet = data.isEmpty() ? (type + " " + myName) : (type + " " + myName + " " + data);
-        client.getNetworkHandler().sendChatCommand("msg " + targetPlayer + " " + packet);
-        lastWhisperSentMs = System.currentTimeMillis();
-    }
+    public enum PingType {
+        WAYPOINT("Точка", "◆", 0xFF00F0FF),
+        DANGER("Опасность", "⚠", 0xFFFF3B5C),
+        LOOT("Лут", "✦", 0xFFFBBF24),
+        REGROUP("Сбор", "✚", 0xFF10B981);
 
-    public void sendSafeWhisper(String targetPlayer, String type, String data) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null || client.getNetworkHandler() == null) return;
-        String myName = client.player.getName().getString();
-        if (targetPlayer.equalsIgnoreCase(myName)) return;
-        if (type.equals(PREFIX_PING) || type.equals(PREFIX_REQ) || type.equals(PREFIX_ACC)) {
-            sendWhisperPriority(targetPlayer, type, data);
-            return;
-        }
-        String packet = data.isEmpty() ? (type + " " + myName) : (type + " " + myName + " " + data);
-        if (whisperQueue.size() < 10) whisperQueue.offer("msg " + targetPlayer + " " + packet);
-    }
+        public final String title;
+        public final String icon;
+        public final int defaultColor;
 
-    public void broadcastSafeToFriends(String type, String data) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.getNetworkHandler() == null) return;
-        Collection<PlayerListEntry> entries = client.getNetworkHandler().getPlayerList();
-        for (String friend : config.friends) {
-            boolean online = entries.stream().anyMatch(e -> e.getProfile().getName().equalsIgnoreCase(friend));
-            if (online) sendSafeWhisper(friend, type, data);
+        PingType(String title, String icon, int defaultColor) {
+            this.title = title;
+            this.icon = icon;
+            this.defaultColor = defaultColor;
         }
     }
 
-    public void handleIncomingSafePacket(String type, String sender, String payload) {
-        if (sender == null || type == null) return;
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (type.equals(PREFIX_REQ)) {
-            if (outgoingRequests.stream().anyMatch(r -> r.equalsIgnoreCase(sender))) {
-                if (!isFriend(sender)) {
-                    config.friends.add(sender);
-                    config.save();
-                }
-                incomingRequests.removeIf(r -> r.equalsIgnoreCase(sender));
-                outgoingRequests.removeIf(r -> r.equalsIgnoreCase(sender));
-                sendWhisperPriority(sender, PREFIX_ACC, "");
-                playNotificationSound(client, true);
-                toastManager.push("Новый друг!", sender + " теперь в отряде", sender, 0xFF10B981);
-                return;
-            }
-            if (!isFriend(sender) && incomingRequests.stream().noneMatch(r -> r.equalsIgnoreCase(sender))) {
-                incomingRequests.add(sender);
-                playNotificationSound(client, true);
-                toastManager.push("Заявка в друзья", sender + " (Right Alt)", sender, 0xFFFBBF24);
-            }
-            return;
-        }
-        if (type.equals(PREFIX_ACC)) {
-            if (!isFriend(sender)) {
-                config.friends.add(sender);
-                config.save();
-            }
-            incomingRequests.removeIf(r -> r.equalsIgnoreCase(sender));
-            outgoingRequests.removeIf(r -> r.equalsIgnoreCase(sender));
-            playNotificationSound(client, true);
-            toastManager.push("Заявка принята!", sender + " теперь друг", sender, 0xFF10B981);
-            return;
-        }
-        if (type.equals(PREFIX_HP)) {
-            List<String> parts = Arrays.asList(payload.split("_"));
-            if (parts.size() >= 5) {
-                try {
-                    float hp = Float.parseFloat(decodeLettersToNumbers(parts.get(0)));
-                    float maxHp = Float.parseFloat(decodeLettersToNumbers(parts.get(1)));
-                    double x = Double.parseDouble(decodeLettersToNumbers(parts.get(2)));
-                    double y = Double.parseDouble(decodeLettersToNumbers(parts.get(3)));
-                    double z = Double.parseDouble(decodeLettersToNumbers(parts.get(4)));
-                    telemetryMap.put(sender, new FriendTelemetry(sender, hp, maxHp, x, y, z, System.currentTimeMillis()));
-                } catch (NumberFormatException ignored) {}
-            }
+    public record PingMarker(String author, PingType type, String label, double x, double y, double z, long createdAtMs, int color) {
+        public boolean isExpired(int lifetimeSeconds) {
+            return System.currentTimeMillis() - createdAtMs > lifetimeSeconds * 1000L;
         }
     }
 
-    public void tick(MinecraftClient client) {
-        if (client.player == null) return;
-        tickCounter++;
+    private final ModConfig config;
+    private final FriendManager friendManager;
+    private final ToastManager toastManager;
+    private final List<PingMarker> activePings = new CopyOnWriteArrayList<>();
+    private final Deque<Long> localPingTimestamps = new ArrayDeque<>();
+
+    public PingManager(ModConfig config, FriendManager friendManager, ToastManager toastManager) {
+        this.config = config;
+        this.friendManager = friendManager;
+        this.toastManager = toastManager;
+    }
+
+    public List<PingMarker> getActivePings() { return activePings; }
+
+    public void tick() {
+        activePings.removeIf(p -> p.isExpired(config.pingLifetimeSeconds));
         long now = System.currentTimeMillis();
-        if (!whisperQueue.isEmpty() && now - lastWhisperSentMs >= WHISPER_COOLDOWN_MS) {
-            String cmd = whisperQueue.poll();
-            if (cmd != null && client.getNetworkHandler() != null) {
-                client.getNetworkHandler().sendChatCommand(cmd);
-                lastWhisperSentMs = now;
-            }
+        while (!localPingTimestamps.isEmpty() && now - localPingTimestamps.peekFirst() > RATE_WINDOW_MS) {
+            localPingTimestamps.pollFirst();
         }
-        if (tickCounter % 55 == 0 && !config.friends.isEmpty()) {
-            String rawNums = String.format(Locale.ROOT, "%.1f_%.1f_%.1f_%.1f_%.1f",
-                    client.player.getHealth() + client.player.getAbsorptionAmount(),
-                    client.player.getMaxHealth(),
-                    client.player.getX(), client.player.getY(), client.player.getZ());
-            broadcastSafeToFriends(PREFIX_HP, encodeNumbersToLetters(rawNums));
-        }
-        telemetryMap.values().removeIf(t -> now - t.lastSeenMs() > 15_000L);
     }
 
-    public void playNotificationSound(MinecraftClient client, boolean friendAlert) {
-        if (!config.soundNotifications || client.player == null) return;
-        SoundEvent sound = SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value();
-        float pitch = 1.55f;
-        if (friendAlert) {
-            sound = SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP;
-            pitch = 1.35f;
+    private boolean canPlaceLocalPing(long now) {
+        while (!localPingTimestamps.isEmpty() && now - localPingTimestamps.peekFirst() > RATE_WINDOW_MS) {
+            localPingTimestamps.pollFirst();
         }
-        client.player.playSound(sound, 0.75f, pitch);
+        if (localPingTimestamps.size() >= MAX_PINGS_PER_WINDOW) {
+            long oldest = localPingTimestamps.peekFirst();
+            long waitSec = Math.max(1L, (RATE_WINDOW_MS - (now - oldest) + 999L) / 1000L);
+            toastManager.push("Лимит меток", "Макс. 5 меток за 10 сек. (жди " + waitSec + "с)", "", 0xFFFF3B5C);
+            return false;
+        }
+        localPingTimestamps.addLast(now);
+        return true;
+    }
+
+    public void addLocalPingAndBroadcast(PingType type, double x, double y, double z, String label) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null) return;
+        long now = System.currentTimeMillis();
+        if (!canPlaceLocalPing(now)) return;
+
+        String author = client.player.getName().getString();
+        activePings.removeIf(p -> p.author().equalsIgnoreCase(author));
+
+        int color = (type == PingType.WAYPOINT) ? config.getAccentColor() : type.defaultColor;
+        activePings.add(new PingMarker(author, type, label, x, y, z, now, color));
+        friendManager.playNotificationSound(client, false);
+
+        toastManager.push(type.icon + " " + label, String.format(Locale.ROOT, "%.0f, %.0f, %.0f", x, y, z), author, color);
+
+        String rawCoords = String.format(Locale.ROOT, "%.1f_%.1f_%.1f", x, y, z);
+        String encodedCoords = FriendManager.encodeNumbersToLetters(rawCoords);
+        String cleanLabel = label.replaceAll("[^a-zA-Zа-яА-ЯёЁ0-9_-]", "");
+        if (cleanLabel.isEmpty()) cleanLabel = type.name();
+        friendManager.broadcastSafeToFriends(FriendManager.PREFIX_PING, type.name() + " " + encodedCoords + " " + cleanLabel);
+    }
+
+    public void receiveRemotePing(String author, String rawPayload) {
+        List<String> parts = Arrays.asList(rawPayload.trim().split("\\s+", 3));
+        if (parts.size() >= 2) {
+            try {
+                PingType type;
+                try { type = PingType.valueOf(parts.get(0)); }
+                catch (IllegalArgumentException e) { type = PingType.WAYPOINT; }
+
+                List<String> coords = Arrays.asList(parts.get(1).split("_"));
+                if (coords.size() < 3) return;
+
+                double x = Double.parseDouble(FriendManager.decodeLettersToNumbers(coords.get(0)));
+                double y = Double.parseDouble(FriendManager.decodeLettersToNumbers(coords.get(1)));
+                double z = Double.parseDouble(FriendManager.decodeLettersToNumbers(coords.get(2)));
+                String label = parts.size() >= 3 && !parts.get(2).isBlank() ? parts.get(2) : type.title;
+                int color = (type == PingType.WAYPOINT) ? config.getSecondaryColor() : type.defaultColor;
+
+                activePings.removeIf(p -> p.author().equalsIgnoreCase(author));
+                activePings.add(new PingMarker(author, type, label, x, y, z, System.currentTimeMillis(), color));
+                friendManager.playNotificationSound(MinecraftClient.getInstance(), false);
+                toastManager.push(type.icon + " " + label, "От: " + author, author, color);
+            } catch (NumberFormatException ignored) {}
+        }
+    }
+
+    public PlayerEntity getLookedAtPlayer(MinecraftClient client, double maxRange) {
+        if (client.player == null || client.world == null) return null;
+        Vec3d eyePos = client.player.getCameraPosVec(1.0f);
+        Vec3d lookVec = client.player.getRotationVec(1.0f);
+        Vec3d endPos = eyePos.add(lookVec.multiply(maxRange));
+        Box box = client.player.getBoundingBox().stretch(lookVec.multiply(maxRange)).expand(1.0);
+        EntityHitResult entityHit = ProjectileUtil.raycast(client.player, eyePos, endPos, box,
+                e -> e instanceof PlayerEntity && !e.isSpectator() && e != client.player, maxRange * maxRange);
+        return (entityHit != null && entityHit.getEntity() instanceof PlayerEntity player) ? player : null;
+    }
+
+    public void pingLookTarget(MinecraftClient client, PingType forcedType) {
+        if (client.player == null || client.world == null) return;
+        double maxRange = Math.min(config.maxMarkerDistance, 180.0);
+        Vec3d eyePos = client.player.getCameraPosVec(1.0f);
+        Vec3d lookVec = client.player.getRotationVec(1.0f);
+        Vec3d endPos = eyePos.add(lookVec.multiply(maxRange));
+
+        HitResult blockHit = client.player.raycast(maxRange, 1.0f, false);
+        Vec3d targetPos = endPos;
+        PingType detectedType = forcedType != null ? forcedType : PingType.WAYPOINT;
+        String label = detectedType.title;
+
+        if (blockHit instanceof BlockHitResult bhr && bhr.getType() == HitResult.Type.BLOCK) {
+            targetPos = bhr.getPos().add(0.0, 0.25, 0.0);
+        }
+
+        Box box = client.player.getBoundingBox().stretch(lookVec.multiply(maxRange)).expand(1.0);
+        EntityHitResult entityHit = ProjectileUtil.raycast(client.player, eyePos, endPos, box,
+                e -> !e.isSpectator() && e != client.player, maxRange * maxRange);
+        if (entityHit != null) {
+            Entity hitEntity = entityHit.getEntity();
+            targetPos = hitEntity.getPos().add(0.0, hitEntity.getHeight() + 0.35, 0.0);
+            label = hitEntity.getName().getString();
+            if (forcedType == null) {
+                if (hitEntity instanceof HostileEntity || (hitEntity instanceof PlayerEntity p && !friendManager.isFriend(p.getName().getString()))) {
+                    detectedType = PingType.DANGER;
+                } else if (hitEntity instanceof ItemEntity) {
+                    detectedType = PingType.LOOT;
+                }
+            }
+        }
+        addLocalPingAndBroadcast(detectedType, targetPos.x, targetPos.y, targetPos.z, label);
     }
 }
+
