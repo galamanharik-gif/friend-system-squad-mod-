@@ -29,10 +29,11 @@ public class ChatHudMixin {
         String cleanText = message.getString().replaceAll("§.", "").trim();
         String lower = cleanText.toLowerCase();
 
-        // Скрываем системные ошибки сервера, если они вызваны авто-отправкой мода (в течение 1.5 сек)
         long sinceModWhisper = System.currentTimeMillis() - FriendManager.lastModAutoWhisperMs;
-        if (sinceModWhisper >= 0 && sinceModWhisper <= 1500L) {
-            if (lower.contains("запрещенный айпи") || lower.contains("запрещённый айпи")
+        if (sinceModWhisper >= 0 && sinceModWhisper <= 2500L) {
+            if (lower.contains("подождите! команда будет доступна")
+                    || lower.contains("до выполнения команды осталось")
+                    || lower.contains("запрещенный айпи") || lower.contains("запрещённый айпи")
                     || lower.contains("игрок не в сети") || lower.contains("не найден")
                     || lower.contains("отключил личные сообщения")) {
                 ci.cancel();
