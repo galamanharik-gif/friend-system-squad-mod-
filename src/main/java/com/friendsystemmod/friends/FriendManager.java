@@ -4,8 +4,6 @@ import com.friendsystemmod.config.ModConfig;
 import com.friendsystemmod.gui.ToastManager;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.PlayerListEntry;
-import net.minecraft.sound.SoundEvent;
-import net.minecraft.sound.SoundEvents;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -28,7 +26,7 @@ public class FriendManager {
     private final Queue<String> whisperQueue = new ConcurrentLinkedQueue<>();
     private long lastWhisperSentMs = 0L;
     public static volatile long lastModAutoWhisperMs = 0L;
-    private static final long WHISPER_COOLDOWN_MS = 1250L;
+    private static final long WHISPER_COOLDOWN_MS = 4500L;
     private int tickCounter = 0;
 
     public FriendManager(ModConfig config, ToastManager toastManager) {
@@ -79,7 +77,7 @@ public class FriendManager {
             return;
         }
         outgoingRequests.add(clean);
-        sendWhisperPriority(clean, PREFIX_REQ, "");
+        sendSafeWhisper(clean, PREFIX_REQ, "");
         toastManager.push("Заявка отправлена", "Игроку " + clean, clean, config.getAccentColor());
     }
 
@@ -92,7 +90,7 @@ public class FriendManager {
         }
         incomingRequests.removeIf(r -> r.equalsIgnoreCase(clean));
         outgoingRequests.removeIf(r -> r.equalsIgnoreCase(clean));
-        sendWhisperPriority(clean, PREFIX_ACC, "");
+        sendSafeWhisper(clean, PREFIX_ACC, "");
         toastManager.push("Друг добавлен", clean + " в отряде", clean, 0xFF10B981);
     }
 
@@ -106,28 +104,33 @@ public class FriendManager {
         config.save();
     }
 
-    private void sendWhisperPriority(String targetPlayer, String type, String data) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null || client.getNetworkHandler() == null) return;
-        String myName = client.player.getName().getString();
-        if (targetPlayer.equalsIgnoreCase(myName)) return;
-        String packet = data.isEmpty() ? (type + " " + myName) : (type + " " + myName + " " + data);
-        lastModAutoWhisperMs = System.currentTimeMillis();
-        lastWhisperSentMs = lastModAutoWhisperMs;
-        client.getNetworkHandler().sendChatCommand("msg " + targetPlayer + " " + packet);
-    }
-
     public void sendSafeWhisper(String targetPlayer, String type, String data) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null || client.getNetworkHandler() == null) return;
         String myName = client.player.getName().getString();
         if (targetPlayer.equalsIgnoreCase(myName)) return;
+
+        String packet = data.isEmpty() ? (type + " " + myName) : (type + " " + myName + " " + data);
+        String cmd = "msg " + targetPlayer + " " + packet;
+        long now = System.currentTimeMillis();
+
         if (type.equals(PREFIX_PING) || type.equals(PREFIX_REQ) || type.equals(PREFIX_ACC)) {
-            sendWhisperPriority(targetPlayer, type, data);
+            if (now - lastWhisperSentMs >= WHISPER_COOLDOWN_MS && whisperQueue.isEmpty()) {
+                lastModAutoWhisperMs = now;
+                lastWhisperSentMs = now;
+                client.getNetworkHandler().sendChatCommand(cmd);
+            } else {
+                // Удаляем из очереди старые HP и старую неотправленную метку для этого же игрока, чтобы дошла актуальная
+                whisperQueue.removeIf(q -> q.startsWith("msg " + targetPlayer + " " + PREFIX_HP)
+                        || (type.equals(PREFIX_PING) && q.startsWith("msg " + targetPlayer + " " + PREFIX_PING)));
+                whisperQueue.offer(cmd);
+            }
             return;
         }
-        String packet = data.isEmpty() ? (type + " " + myName) : (type + " " + myName + " " + data);
-        if (whisperQueue.size() < 10) whisperQueue.offer("msg " + targetPlayer + " " + packet);
+
+        if (whisperQueue.size() < 4) {
+            whisperQueue.offer(cmd);
+        }
     }
 
     public void broadcastSafeToFriends(String type, String data) {
@@ -142,7 +145,6 @@ public class FriendManager {
 
     public void handleIncomingSafePacket(String type, String sender, String payload) {
         if (sender == null || type == null) return;
-        MinecraftClient client = MinecraftClient.getInstance();
         if (type.equals(PREFIX_REQ)) {
             if (outgoingRequests.stream().anyMatch(r -> r.equalsIgnoreCase(sender))) {
                 if (!isFriend(sender)) {
@@ -151,14 +153,12 @@ public class FriendManager {
                 }
                 incomingRequests.removeIf(r -> r.equalsIgnoreCase(sender));
                 outgoingRequests.removeIf(r -> r.equalsIgnoreCase(sender));
-                sendWhisperPriority(sender, PREFIX_ACC, "");
-                playNotificationSound(client, true);
+                sendSafeWhisper(sender, PREFIX_ACC, "");
                 toastManager.push("Новый друг!", sender + " теперь в отряде", sender, 0xFF10B981);
                 return;
             }
             if (!isFriend(sender) && incomingRequests.stream().noneMatch(r -> r.equalsIgnoreCase(sender))) {
                 incomingRequests.add(sender);
-                playNotificationSound(client, true);
                 toastManager.push("Заявка в друзья", sender + " (Right Alt)", sender, 0xFFFBBF24);
             }
             return;
@@ -170,7 +170,6 @@ public class FriendManager {
             }
             incomingRequests.removeIf(r -> r.equalsIgnoreCase(sender));
             outgoingRequests.removeIf(r -> r.equalsIgnoreCase(sender));
-            playNotificationSound(client, true);
             toastManager.push("Заявка принята!", sender + " теперь друг", sender, 0xFF10B981);
             return;
         }
@@ -201,7 +200,7 @@ public class FriendManager {
                 client.getNetworkHandler().sendChatCommand(cmd);
             }
         }
-        if (tickCounter % 55 == 0 && !config.friends.isEmpty()) {
+        if (tickCounter % 120 == 0 && !config.friends.isEmpty()) {
             String rawNums = String.format(Locale.ROOT, "%.1f_%.1f_%.1f_%.1f_%.1f",
                     client.player.getHealth() + client.player.getAbsorptionAmount(),
                     client.player.getMaxHealth(),
@@ -212,13 +211,5 @@ public class FriendManager {
     }
 
     public void playNotificationSound(MinecraftClient client, boolean friendAlert) {
-        if (!config.soundNotifications || client.player == null) return;
-        SoundEvent sound = SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value();
-        float pitch = 1.55f;
-        if (friendAlert) {
-            sound = SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP;
-            pitch = 1.35f;
-        }
-        client.player.playSound(sound, 0.75f, pitch);
     }
 }
