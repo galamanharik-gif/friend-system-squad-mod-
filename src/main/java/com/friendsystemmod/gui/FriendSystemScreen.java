@@ -81,6 +81,7 @@ public class FriendSystemScreen extends Screen {
         float maxAllowed = Math.max(0.65f, Math.min(1.50f, Math.min(maxFitW, maxFitH)));
         return MathHelper.clamp(config.menuScale, 0.65f, maxAllowed);
     }
+
     @Override
     protected void init() {
         tabUnderlinePos = currentTab.ordinal();
@@ -239,7 +240,6 @@ public class FriendSystemScreen extends Screen {
                 friendInput.setText("");
             }
         });
-
         int leftW = (int) (w * 0.58f);
         int rightX = x + leftW + 6;
         int rightW = w - leftW - 6;
@@ -252,10 +252,6 @@ public class FriendSystemScreen extends Screen {
 
         int innerTop = listY + 15;
         int innerBottom = listY + listH - 2;
-        int clipTop = screenPy + Math.round(innerTop * scale);
-        int clipBottom = screenPy + Math.round(innerBottom * scale);
-        int clipLeft = screenPx + Math.round((x + 1) * scale);
-        int clipRight = screenPx + Math.round((x + leftW - 1) * scale);
 
         List<String> requests = new ArrayList<>(friendManager.getIncomingRequests());
         List<String> friends = new ArrayList<>(friendManager.getFriends());
@@ -264,7 +260,7 @@ public class FriendSystemScreen extends Screen {
         scrollOffset = MathHelper.clamp(scrollOffset, 0, maxScrollLeft);
         if (maxScrollLeft == 0) smoothScrollOffset = 0;
 
-        ctx.enableScissor(clipLeft, clipTop, clipRight, clipBottom);
+        ctx.enableScissor(x + 1, innerTop, x + leftW - 1, innerBottom);
         int rowY = innerTop - Math.round(smoothScrollOffset);
 
         for (String req : requests) {
@@ -304,9 +300,6 @@ public class FriendSystemScreen extends Screen {
         UiRenderer.drawRoundedOutline(ctx, rightX, listY, rightW, listH, 0, 0xFF262A34);
         ctx.drawTextWithShadow(this.textRenderer, "Сервер", rightX + 6, listY + 4, 0xFF9CA3AF);
 
-        int rClipLeft = screenPx + Math.round((rightX + 1) * scale);
-        int rClipRight = screenPx + Math.round((rightX + rightW - 1) * scale);
-
         List<String> serverNames = new ArrayList<>();
         if (client.getNetworkHandler() != null && client.player != null) {
             String selfName = client.player.getName().getString();
@@ -321,7 +314,7 @@ public class FriendSystemScreen extends Screen {
         serverScrollOffset = MathHelper.clamp(serverScrollOffset, 0, maxScrollRight);
         if (maxScrollRight == 0) smoothServerScrollOffset = 0;
 
-        ctx.enableScissor(rClipLeft, clipTop, rClipRight, clipBottom);
+        ctx.enableScissor(rightX + 1, innerTop, rightX + rightW - 1, innerBottom);
         int sY = innerTop - Math.round(smoothServerScrollOffset);
 
         for (String pName : serverNames) {
@@ -578,3 +571,4 @@ public class FriendSystemScreen extends Screen {
         return 0xFF000000 | (java.awt.Color.HSBtoRGB(hueDeg / 360f, sat, val) & 0x00FFFFFF);
     }
 }
+
