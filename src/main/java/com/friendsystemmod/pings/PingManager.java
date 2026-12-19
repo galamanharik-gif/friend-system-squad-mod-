@@ -119,7 +119,7 @@ public class PingManager {
     }
 
     public void receiveRemotePing(String author, String rawPayload) {
-        List<String> parts = Arrays.asList(rawPayload.trim().split("\\s+", 3));
+        List<String> parts = Arrays.asList(rawPayload.trim().split("\\s+"));
         if (parts.size() >= 2) {
             try {
                 PingType type;
@@ -132,7 +132,7 @@ public class PingManager {
                 double x = Double.parseDouble(FriendManager.decodeLettersToNumbers(coords.get(0)));
                 double y = Double.parseDouble(FriendManager.decodeLettersToNumbers(coords.get(1)));
                 double z = Double.parseDouble(FriendManager.decodeLettersToNumbers(coords.get(2)));
-                String label = parts.size() >= 3 && !parts.get(2).isBlank() ? parts.get(2) : type.title;
+                String label = (parts.size() >= 3 && !parts.get(2).isBlank() && parts.get(2).length() > 2) ? parts.get(2) : type.title;
                 int color = (type == PingType.WAYPOINT) ? config.getSecondaryColor() : type.defaultColor;
 
                 activePings.removeIf(p -> p.author().equalsIgnoreCase(author));
