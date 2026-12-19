@@ -94,7 +94,6 @@ public class FriendSystemScreen extends Screen {
         float maxAllowed = Math.max(0.60f, Math.min(1.50f, Math.min(maxFitW, maxFitH)));
         return MathHelper.clamp(config.menuScale, 0.60f, maxAllowed);
     }
-
     @Override
     protected void init() {
         openAnim = 0.0f;
@@ -128,6 +127,7 @@ public class FriendSystemScreen extends Screen {
         float t = MathHelper.clamp((tabContentAnim - delay) / Math.max(0.15f, 1.0f - delay), 0f, 1f);
         return Math.round((1f - easeOutCubic(t)) * 7f);
     }
+
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         clickRegions.clear();
@@ -180,7 +180,6 @@ public class FriendSystemScreen extends Screen {
             config.save();
         });
         drawMinimalBtn(context, "win_close", BASE_W - 17, 3, 14, 14, "x", false, 0xFFEF4444, vMouseX, vMouseY, this::close);
-
         int navY = 21, navH = 17;
         context.fill(1, navY, BASE_W - 1, navY + navH, 0xFF13161C);
         context.fill(1, navY + navH, BASE_W - 1, navY + navH + 1, border);
@@ -352,6 +351,143 @@ public class FriendSystemScreen extends Screen {
         }
         ctx.disableScissor();
     }
+    private void renderHudTab(DrawContext ctx, int x, int y, int w, int mx, int my, int accent) {
+        int colW = (w - 4) / 2;
+        drawToggleRow(ctx, x, y + rowSlideY(0), colW, "Squad HUD", "squad", config.showSquadHud, accent, mx, my, () -> { config.showSquadHud = !config.showSquadHud; config.save(); });
+        drawToggleRow(ctx, x + colW + 4, y + rowSlideY(0), colW, "Компас", "compass", config.showCompass, accent, mx, my, () -> { config.showCompass = !config.showCompass; config.save(); });
+        drawToggleRow(ctx, x, y + 20 + rowSlideY(1), colW, "Трейсеры", "tracers", config.showTracers, accent, mx, my, () -> { config.showTracers = !config.showTracers; config.save(); });
+        drawToggleRow(ctx, x + colW + 4, y + 20 + rowSlideY(1), colW, "Уведомления", "toasts", config.showToasts, accent, mx, my, () -> { config.showToasts = !config.showToasts; config.soundNotifications = config.showToasts; config.save(); });
+
+        drawMinimalSlider(ctx, x, y + 44 + rowSlideY(2), w, String.format("Размер меню: %.0f%%", config.menuScale * 100f), (config.menuScale - 0.60f) / 0.90f, ActiveSlider.MENU_SCALE, accent, mx, my);
+        drawMinimalSlider(ctx, x, y + 68 + rowSlideY(3), w, String.format("Масштаб HUD: %.2fx", config.hudScale), (config.hudScale - 0.50f) / 1.30f, ActiveSlider.HUD_SCALE, accent, mx, my);
+        drawMinimalSlider(ctx, x, y + 92 + rowSlideY(4), w, String.format("Прозрачность: %.0f%%", config.hudOpacity * 100f), config.hudOpacity, ActiveSlider.HUD_OPACITY, accent, mx, my);
+
+        drawMinimalBtn(ctx, "reset_hud", x, y + 118 + rowSlideY(4), w, 16, "Сбросить настройки HUD", false, accent, mx, my, () -> {
+            config.squadHudX = 10; config.squadHudY = 38; config.hudScale = 0.90f; config.menuScale = 0.90f; config.save();
+        });
+    }
+
+    private void renderPingsTab(DrawContext ctx, int x, int y, int w, int mx, int my, int accent) {
+        int colW = (w - 4) / 2;
+        drawToggleRow(ctx, x, y + rowSlideY(0), colW, "3D-метки", "markers", config.showWorldMarkers, accent, mx, my, () -> { config.showWorldMarkers = !config.showWorldMarkers; config.save(); });
+        drawToggleRow(ctx, x + colW + 4, y + rowSlideY(0), colW, "Лучи меток", "beams", config.showPingBeams, accent, mx, my, () -> { config.showPingBeams = !config.showPingBeams; config.save(); });
+        drawToggleRow(ctx, x, y + 20 + rowSlideY(1), colW, "Стрелки краев", "offscreen", config.showOffscreenIndicators, accent, mx, my, () -> { config.showOffscreenIndicators = !config.showOffscreenIndicators; config.save(); });
+        drawToggleRow(ctx, x + colW + 4, y + 20 + rowSlideY(1), colW, "Инвайт СКМ", "mmb", config.middleClickAddFriend, accent, mx, my, () -> { config.middleClickAddFriend = !config.middleClickAddFriend; config.save(); });
+
+        drawMinimalSlider(ctx, x, y + 46 + rowSlideY(2), w, String.format("Время жизни: %d сек.", config.pingLifetimeSeconds), (config.pingLifetimeSeconds - 5f) / 55f, ActiveSlider.PING_LIFETIME, accent, mx, my);
+        drawMinimalSlider(ctx, x, y + 72 + rowSlideY(3), w, String.format("Дальность: %.0f м", config.maxMarkerDistance), (float) ((config.maxMarkerDistance - 32.0) / 480.0), ActiveSlider.MARKER_DISTANCE, accent, mx, my);
+
+        String hint = InputHandler.getRadialKeyLabel() + " — колесо  •  " + InputHandler.getPingKeyLabel() + " — метка  •  " + InputHandler.getDangerPingKeyLabel() + " — опасность";
+        ctx.drawCenteredTextWithShadow(this.textRenderer, this.textRenderer.trimToWidth(hint, w), x + w / 2, y + 102 + rowSlideY(4), 0xFF6B7280);
+        ctx.drawCenteredTextWithShadow(this.textRenderer, "Лимит: 5 меток за 10 сек.", x + w / 2, y + 114 + rowSlideY(4), 0xFF4B5563);
+    }
+
+    private void renderThemesTab(DrawContext ctx, int x, int y, int w, int mx, int my, int accent) {
+        List<ModConfig.ThemePreset> presets = Arrays.asList(ModConfig.ThemePreset.values());
+        int cardW = (w - 4) / 2;
+        for (int i = 0; i < presets.size(); i++) {
+            ModConfig.ThemePreset p = presets.get(i);
+            int cx = x + (i % 2) * (cardW + 4);
+            int cy = y + (i / 2) * 22 + rowSlideY(i / 2);
+            boolean selected = !config.customAccentEnabled && config.themePreset == p;
+            boolean hover = mx >= cx && mx <= cx + cardW && my >= cy && my <= cy + 19;
+            float hAnim = getHoverAnim("theme_" + p.name(), hover);
+
+            int liftY = cy - Math.round(1.0f * hAnim);
+            int borderCol = selected ? p.accentPrimary : UiRenderer.lerpColor(0xFF262A34, 0xFF4B5563, hAnim);
+            ctx.fill(cx, liftY, cx + cardW, liftY + 19, selected ? 0xFF212630 : UiRenderer.lerpColor(0xFF181B22, 0xFF1E222B, hAnim));
+            UiRenderer.drawRoundedOutline(ctx, cx, liftY, cardW, 19, 0, borderCol);
+
+            ctx.fill(cx + 5, liftY + 5, cx + 14, liftY + 14, p.accentPrimary);
+            ctx.drawTextWithShadow(this.textRenderer, p.label, cx + 19, liftY + 6, selected ? 0xFFFFFFFF : 0xFFD1D5DB);
+
+            clickRegions.add(new ClickRegion(cx, liftY, cardW, 19, () -> {
+                config.themePreset = p;
+                config.customAccentEnabled = false;
+                config.save();
+            }));
+        }
+
+        drawMinimalSlider(ctx, x, y + 72 + rowSlideY(3), w, "Свой акцент", hueFromColor(config.customAccentColor), ActiveSlider.CUSTOM_HUE, accent, mx, my);
+    }
+
+    private void drawMinimalBtn(DrawContext ctx, String id, int x, int y, int w, int h, String label, boolean primary, int accent, int mx, int my, Runnable action) {
+        boolean hover = mx >= x && mx <= x + w && my >= y && my <= y + h;
+        float hAnim = getHoverAnim("btn_" + id, hover);
+        int bg = primary ? UiRenderer.lerpColor(UiRenderer.withAlpha(accent, 0xCC), accent, hAnim) : UiRenderer.lerpColor(0xFF1E222B, 0xFF2B313D, hAnim);
+        int textCol = primary ? 0xFF0B0E14 : UiRenderer.lerpColor(0xFFD1D5DB, 0xFFFFFFFF, hAnim);
+        int drawY = y - Math.round(0.8f * hAnim);
+        ctx.fill(x, drawY, x + w, drawY + h, bg);
+        ctx.drawCenteredTextWithShadow(this.textRenderer, label, x + w / 2, drawY + (h - 8) / 2, textCol);
+        clickRegions.add(new ClickRegion(x, drawY, w, h, action));
+    }
+    private void drawToggleRow(DrawContext ctx, int x, int y, int w, String title, String key, boolean value, int accent, int mx, int my, Runnable onToggle) {
+        int h = 17;
+        boolean hover = mx >= x && mx <= x + w && my >= y && my <= y + h;
+        float hAnim = getHoverAnim("row_" + key, hover);
+        float currentAnim = toggleAnimations.getOrDefault(key, value ? 1f : 0f);
+        float targetAnim = value ? 1f : 0f;
+        currentAnim += (targetAnim - currentAnim) * 0.25f;
+        if (Math.abs(currentAnim - targetAnim) < 0.01f) currentAnim = targetAnim;
+        toggleAnimations.put(key, currentAnim);
+
+        ctx.fill(x, y, x + w, y + h, UiRenderer.lerpColor(0xFF181B22, 0xFF1F242E, hAnim));
+        ctx.drawTextWithShadow(this.textRenderer, title, x + 6, y + 5, 0xFFE5E7EB);
+        UiRenderer.drawToggleSwitch(ctx, x + w - 24, y + 3, 20, 11, currentAnim, accent);
+        clickRegions.add(new ClickRegion(x, y, w, h, onToggle));
+    }
+
+    private void drawMinimalSlider(DrawContext ctx, int x, int y, int w, String label, float normValue, ActiveSlider sliderId, int accent, int mx, int my) {
+        int h = 21;
+        float clamped = MathHelper.clamp(normValue, 0f, 1f);
+        boolean activeOrHover = (draggingSlider == sliderId) || (mx >= x && mx <= x + w && my >= y && my <= y + h);
+        float sAnim = getHoverAnim("slider_" + sliderId.name(), activeOrHover);
+
+        ctx.fill(x, y, x + w, y + h, UiRenderer.lerpColor(0xFF181B22, 0xFF1D222B, sAnim));
+        ctx.drawTextWithShadow(this.textRenderer, label, x + 6, y + 3, 0xFFD1D5DB);
+
+        int trackX = x + 6, trackY = y + 14, trackW = w - 12, trackH = 3;
+        UiRenderer.drawProgressBar(ctx, trackX, trackY, trackW, trackH, clamped, accent, accent);
+
+        int knobX = trackX + Math.round(trackW * clamped) - 2;
+        ctx.fill(knobX, y + 12 - Math.round(1.0f * sAnim), knobX + 5, y + 19 + Math.round(1.0f * sAnim), 0xFFFFFFFF);
+
+        clickRegions.add(new ClickRegion(trackX - 3, y, trackW + 6, h, () -> {
+            this.draggingSlider = sliderId;
+            this.sliderX = trackX;
+            this.sliderW = trackW;
+            applySliderAt(mx);
+        }));
+    }
+
+    private void applySliderAt(double virtualMouseX) {
+        if (draggingSlider == ActiveSlider.NONE || sliderW <= 0) return;
+        float norm = MathHelper.clamp((float) ((virtualMouseX - sliderX) / sliderW), 0f, 1f);
+        switch (draggingSlider) {
+            case MENU_SCALE -> config.menuScale = 0.60f + norm * 0.90f;
+            case HUD_SCALE -> config.hudScale = 0.50f + norm * 1.30f;
+            case HUD_OPACITY -> config.hudOpacity = Math.max(0.35f, norm);
+            case PING_LIFETIME -> config.pingLifetimeSeconds = Math.round(5 + norm * 55);
+            case MARKER_DISTANCE -> config.maxMarkerDistance = 32.0 + norm * 480.0;
+            case CUSTOM_HUE -> { config.customAccentEnabled = true; config.customAccentColor = hsvToRgb(norm * 360f, 0.85f, 1.0f); }
+            default -> {}
+        }
+        config.save();
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 0) {
+            float scale = getEffectiveScale();
+            int screenPx = (this.width - Math.round(BASE_W * scale)) / 2;
+            int screenPy = (this.height - Math.round(BASE_H * scale)) / 2;
+            int vMouseX = Math.round((float) ((mouseX - screenPx) / scale));
+            int vMouseY = Math.round((float) ((mouseY - screenPy) / scale));
+
+            if (vMouseX >= BASE_W - 12 && vMouseX <= BASE_W + 4 && vMouseY >= BASE_H - 12 && vMouseY <= BASE_H + 4) {
+                resizingMenu = true;
+                return true;
+            }
             for (ClickRegion region : new ArrayList<>(clickRegions)) {
                 if (region.contains(vMouseX, vMouseY)) {
                     region.action().run();
