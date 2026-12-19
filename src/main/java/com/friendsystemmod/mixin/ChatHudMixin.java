@@ -27,6 +27,18 @@ public class ChatHudMixin {
         if (message == null) return;
 
         String cleanText = message.getString().replaceAll("§.", "").trim();
+        String lower = cleanText.toLowerCase();
+
+        // Скрываем системные ошибки сервера, если они вызваны авто-отправкой мода (в течение 1.5 сек)
+        long sinceModWhisper = System.currentTimeMillis() - FriendManager.lastModAutoWhisperMs;
+        if (sinceModWhisper >= 0 && sinceModWhisper <= 1500L) {
+            if (lower.contains("запрещенный айпи") || lower.contains("запрещённый айпи")
+                    || lower.contains("игрок не в сети") || lower.contains("не найден")
+                    || lower.contains("отключил личные сообщения")) {
+                ci.cancel();
+                return;
+            }
+        }
 
         if (!cleanText.contains("fsmreq ") && !cleanText.contains("fsmacc ")
                 && !cleanText.contains("fsmhp ") && !cleanText.contains("fsmping ")) {
