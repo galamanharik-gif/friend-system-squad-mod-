@@ -95,7 +95,6 @@ public class PingManager {
 
         int color = (type == PingType.WAYPOINT) ? config.getAccentColor() : type.defaultColor;
         activePings.add(new PingMarker(author, type, label, x, y, z, now, color));
-        friendManager.playNotificationSound(client, false);
 
         toastManager.push(type.icon + " " + label, String.format(Locale.ROOT, "%.0f, %.0f, %.0f", x, y, z), author, color);
 
@@ -125,7 +124,6 @@ public class PingManager {
 
                 activePings.removeIf(p -> p.author().equalsIgnoreCase(author));
                 activePings.add(new PingMarker(author, type, label, x, y, z, System.currentTimeMillis(), color));
-                friendManager.playNotificationSound(MinecraftClient.getInstance(), false);
                 toastManager.push(type.icon + " " + label, "От: " + author, author, color);
             } catch (NumberFormatException ignored) {}
         }
