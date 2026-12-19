@@ -112,8 +112,9 @@ public class FriendManager {
         String myName = client.player.getName().getString();
         if (targetPlayer.equalsIgnoreCase(myName)) return;
         String packet = data.isEmpty() ? (type + " " + myName) : (type + " " + myName + " " + data);
+        lastModAutoWhisperMs = System.currentTimeMillis();
+        lastWhisperSentMs = lastModAutoWhisperMs;
         client.getNetworkHandler().sendChatCommand("msg " + targetPlayer + " " + packet);
-        lastWhisperSentMs = System.currentTimeMillis();
     }
 
     public void sendSafeWhisper(String targetPlayer, String type, String data) {
@@ -195,8 +196,9 @@ public class FriendManager {
         if (!whisperQueue.isEmpty() && now - lastWhisperSentMs >= WHISPER_COOLDOWN_MS) {
             String cmd = whisperQueue.poll();
             if (cmd != null && client.getNetworkHandler() != null) {
-                client.getNetworkHandler().sendChatCommand(cmd);
+                lastModAutoWhisperMs = now;
                 lastWhisperSentMs = now;
+                client.getNetworkHandler().sendChatCommand(cmd);
             }
         }
         if (tickCounter % 55 == 0 && !config.friends.isEmpty()) {
