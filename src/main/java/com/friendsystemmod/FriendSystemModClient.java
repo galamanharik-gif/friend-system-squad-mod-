@@ -35,7 +35,7 @@ public class FriendSystemModClient implements ClientModInitializer {
         friendManager = new FriendManager(config, toastManager);
         pingManager = new PingManager(config, friendManager, toastManager);
         hudOverlayRenderer = new HudOverlayRenderer(config, friendManager, pingManager, toastManager);
-        worldOverlayRenderer = new WorldOverlayRenderer(config, friendManager);
+        worldOverlayRenderer = new WorldOverlayRenderer(config, friendManager, pingManager);
         inputHandler = new InputHandler(config, friendManager, pingManager, toastManager);
 
         inputHandler.registerKeybinds();
@@ -57,19 +57,8 @@ public class FriendSystemModClient implements ClientModInitializer {
         });
     }
 
-    public static ModConfig getConfig() {
-        return config;
-    }
-
-    public static FriendManager getFriendManager() {
-        return friendManager;
-    }
-
-    public static PingManager getPingManager() {
-        return pingManager;
-    }
-
-    public static ToastManager getToastManager() {
-        return toastManager;
-    }
+    public static ModConfig getConfig() { return config; }
+    public static FriendManager getFriendManager() { return friendManager; }
+    public static PingManager getPingManager() { return pingManager; }
+    public static ToastManager getToastManager() { return toastManager; }
 }
