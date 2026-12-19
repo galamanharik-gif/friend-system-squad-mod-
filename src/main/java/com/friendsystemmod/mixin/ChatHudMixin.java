@@ -17,6 +17,8 @@ import java.util.regex.Pattern;
 public class ChatHudMixin {
 
     private static final Pattern SAFE_FSM_PACKET = Pattern.compile("\\b(fsmreq|fsmacc|fsmhp|fsmping)\\s+([A-Za-z0-9_]{2,16})(?:\\s+(.+))?$");
+    private static String lastProcessedPacket = "";
+    private static long lastProcessedTimeMs = 0L;
 
     @Inject(
             method = "addMessage(Lnet/minecraft/text/Text;)V",
@@ -30,9 +32,11 @@ public class ChatHudMixin {
         String lower = cleanText.toLowerCase();
 
         long sinceModWhisper = System.currentTimeMillis() - FriendManager.lastModAutoWhisperMs;
-        if (sinceModWhisper >= 0 && sinceModWhisper <= 2500L) {
+        if (sinceModWhisper >= 0 && sinceModWhisper <= 3000L) {
             if (lower.contains("подождите! команда будет доступна")
                     || lower.contains("до выполнения команды осталось")
+                    || lower.contains("в режиме afk")
+                    || lower.contains("может не увидеть сообщение")
                     || lower.contains("запрещенный айпи") || lower.contains("запрещённый айпи")
                     || lower.contains("игрок не в сети") || lower.contains("не найден")
                     || lower.contains("отключил личные сообщения")) {
@@ -51,6 +55,15 @@ public class ChatHudMixin {
             String type = matcher.group(1).trim();
             String sender = matcher.group(2).trim();
             String payload = matcher.group(3) != null ? matcher.group(3).trim() : "";
+
+            long now = System.currentTimeMillis();
+            String dedupKey = type + ":" + sender + ":" + payload;
+            if (dedupKey.equals(lastProcessedPacket) && now - lastProcessedTimeMs < 500L) {
+                ci.cancel();
+                return;
+            }
+            lastProcessedPacket = dedupKey;
+            lastProcessedTimeMs = now;
 
             MinecraftClient client = MinecraftClient.getInstance();
             String myName = (client.player != null) ? client.player.getName().getString() : "";
