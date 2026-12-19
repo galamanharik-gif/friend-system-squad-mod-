@@ -1,9 +1,9 @@
 package com.friendsystemmod.mixin;
 
+import com.friendsystemmod.FriendSystemModClient;
 import com.friendsystemmod.friends.FriendManager;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.hud.ChatHud;
-import net.minecraft.client.gui.hud.MessageIndicator;
-import net.minecraft.network.message.MessageSignatureData;
 import net.minecraft.text.Text;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -16,31 +16,39 @@ import java.util.regex.Pattern;
 @Mixin(ChatHud.class)
 public class ChatHudMixin {
 
-    // Ищем пакет формата [FSM:TYPE:SENDER:PAYLOAD] в любом месте сообщения
-    private static final Pattern FSM_PATTERN = Pattern.compile("\\[FSM:([A-Z_]+):([a-zA-Z0-9_]{3,16}):([^\\]]*)\\]");
+    private static final Pattern UNIVERSAL_FSM_PACKET = Pattern.compile("\\[FSM\\|([A-Za-z0-9_]{2,16})\\|([^\\]]+)\\]");
 
     @Inject(
-        method = "addMessage(Lnet/minecraft/text/Text;Lnet/minecraft/network/message/MessageSignatureData;Lnet/minecraft/client/gui/hud/MessageIndicator;)V",
-        at = @At("HEAD"),
-        cancellable = true
+            method = "addMessage(Lnet/minecraft/text/Text;)V",
+            at = @At("HEAD"),
+            cancellable = true
     )
-    private void onAddMessage(Text message, MessageSignatureData signature, MessageIndicator indicator, CallbackInfo ci) {
+    private void friendsystemmod$interceptProtocolWhispers(Text message, CallbackInfo ci) {
         if (message == null) return;
 
-        // Убираем все цветовые коды (§a, §f, hex-цвета), чтобы серверное оформление не ломало поиск
-        String rawText = message.getString().replaceAll("§.", "");
+        String cleanText = message.getString().replaceAll("§.", "");
 
-        if (rawText.contains("[FSM:")) {
-            Matcher matcher = FSM_PATTERN.matcher(rawText);
-            if (matcher.find()) {
-                String type = matcher.group(1);
-                String sender = matcher.group(2);
-                String payload = matcher.group(3);
+        if (!cleanText.contains("[FSM|")) return;
 
-                // Обрабатываем входящий пакет
-                FriendManager.getInstance().handleIncomingPacket(type, sender, payload);
+        Matcher matcher = UNIVERSAL_FSM_PACKET.matcher(cleanText);
+        if (matcher.find()) {
+            String sender = matcher.group(1).trim();
+            String body = matcher.group(2).trim();
+
+            MinecraftClient client = MinecraftClient.getInstance();
+            String myName = (client.player != null) ? client.player.getName().getString() : "";
+
+            if (!sender.equalsIgnoreCase(myName)) {
+                FriendManager fm = FriendSystemModClient.getFriendManager();
+                if (fm != null) {
+                    if (body.startsWith(FriendManager.PREFIX_PING) && FriendSystemModClient.getPingManager() != null) {
+                        FriendSystemModClient.getPingManager().receiveRemotePing(sender, body);
+                    } else {
+                        fm.handleIncomingProtocolMessage(sender, body);
+                    }
+                }
             }
-            // Скрываем сообщение из чата (и входящее, и ваше исходящее подтверждение от сервера)
+
             ci.cancel();
         }
     }
