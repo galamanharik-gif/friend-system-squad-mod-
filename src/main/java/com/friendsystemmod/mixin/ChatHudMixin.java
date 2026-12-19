@@ -1,8 +1,9 @@
 package com.friendsystemmod.mixin;
 
-import com.friendsystemmod.FriendSystemModClient;
 import com.friendsystemmod.friends.FriendManager;
 import net.minecraft.client.gui.hud.ChatHud;
+import net.minecraft.client.gui.hud.MessageIndicator;
+import net.minecraft.network.message.MessageSignatureData;
 import net.minecraft.text.Text;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -14,58 +15,33 @@ import java.util.regex.Pattern;
 
 @Mixin(ChatHud.class)
 public class ChatHudMixin {
-    private static final Pattern INCOMING_WHISPER = Pattern.compile(
-            "^(?:\\[)?([A-Za-z0-9_]{2,16})(?:\\])?\\s+(?:whispers to you|шепчет вам)(?:\\])?:\\s*(.+)$",
-            Pattern.CASE_INSENSITIVE
-    );
-    private static final Pattern OUTGOING_WHISPER = Pattern.compile(
-            "^(?:\\[)?(?:You|Вы)\\s+(?:whisper to|шепчете)\\s+([A-Za-z0-9_]{2,16})(?:\\])?:\\s*(.+)$",
-            Pattern.CASE_INSENSITIVE
-    );
+
+    // Ищем пакет формата [FSM:TYPE:SENDER:PAYLOAD] в любом месте сообщения
+    private static final Pattern FSM_PATTERN = Pattern.compile("\\[FSM:([A-Z_]+):([a-zA-Z0-9_]{3,16}):([^\\]]*)\\]");
 
     @Inject(
-            method = "addMessage(Lnet/minecraft/text/Text;)V",
-            at = @At("HEAD"),
-            cancellable = true
+        method = "addMessage(Lnet/minecraft/text/Text;Lnet/minecraft/network/message/MessageSignatureData;Lnet/minecraft/client/gui/hud/MessageIndicator;)V",
+        at = @At("HEAD"),
+        cancellable = true
     )
-    private void friendsystemmod$interceptProtocolWhispers(
-            Text message,
-            CallbackInfo ci
-    ) {
+    private void onAddMessage(Text message, MessageSignatureData signature, MessageIndicator indicator, CallbackInfo ci) {
         if (message == null) return;
-        String plain = message.getString();
 
-        Matcher outMatcher = OUTGOING_WHISPER.matcher(plain.trim());
-        if (outMatcher.matches()) {
-            String body = outMatcher.group(2).trim();
-            if (isProtocolPayload(body)) {
-                ci.cancel();
-                return;
+        // Убираем все цветовые коды (§a, §f, hex-цвета), чтобы серверное оформление не ломало поиск
+        String rawText = message.getString().replaceAll("§.", "");
+
+        if (rawText.contains("[FSM:")) {
+            Matcher matcher = FSM_PATTERN.matcher(rawText);
+            if (matcher.find()) {
+                String type = matcher.group(1);
+                String sender = matcher.group(2);
+                String payload = matcher.group(3);
+
+                // Обрабатываем входящий пакет
+                FriendManager.getInstance().handleIncomingPacket(type, sender, payload);
             }
+            // Скрываем сообщение из чата (и входящее, и ваше исходящее подтверждение от сервера)
+            ci.cancel();
         }
-
-        Matcher inMatcher = INCOMING_WHISPER.matcher(plain.trim());
-        if (inMatcher.matches()) {
-            String sender = inMatcher.group(1).trim();
-            String body = inMatcher.group(2).trim();
-            if (isProtocolPayload(body)) {
-                FriendManager fm = FriendSystemModClient.getFriendManager();
-                if (fm != null) {
-                    if (body.startsWith(FriendManager.PREFIX_PING) && FriendSystemModClient.getPingManager() != null) {
-                        FriendSystemModClient.getPingManager().receiveRemotePing(sender, body);
-                    } else {
-                        fm.handleIncomingProtocolMessage(sender, body);
-                    }
-                }
-                ci.cancel();
-            }
-        }
-    }
-
-    private boolean isProtocolPayload(String body) {
-        return body.equals(FriendManager.PREFIX_REQ)
-                || body.equals(FriendManager.PREFIX_ACC)
-                || body.startsWith(FriendManager.PREFIX_PING)
-                || body.startsWith(FriendManager.PREFIX_HP);
     }
 }
