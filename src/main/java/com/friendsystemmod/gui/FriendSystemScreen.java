@@ -17,8 +17,8 @@ import net.minecraft.util.math.MathHelper;
 import java.util.*;
 
 public class FriendSystemScreen extends Screen {
-    private static final int BASE_W = 330;
-    private static final int BASE_H = 205;
+    private static final int BASE_W = 350;
+    private static final int BASE_H = 215;
 
     private enum Tab {
         FRIENDS("Друзья"), HUD("HUD"), PINGS("Метки"), THEMES("Цвет");
@@ -51,9 +51,7 @@ public class FriendSystemScreen extends Screen {
     private boolean draggingSquadHud = false;
     private int dragOffsetX = 0, dragOffsetY = 0;
 
-    private float openAnim = 0.0f;
     private float tabUnderlinePos = 0.0f;
-    private float tabContentAnim = 1.0f;
     private float pulsePhase = 0.0f;
     private int scrollOffset = 0;
     private float smoothScrollOffset = 0.0f;
@@ -68,17 +66,6 @@ public class FriendSystemScreen extends Screen {
         this.hudRenderer = new HudOverlayRenderer(config, friendManager, pingManager, toastManager);
     }
 
-    private float easeOutCubic(float t) {
-        float c = MathHelper.clamp(t, 0f, 1f);
-        return 1f - (float) Math.pow(1f - c, 3);
-    }
-
-    private float easeOutBack(float t) {
-        float c = MathHelper.clamp(t, 0f, 1f);
-        float c1 = 1.45f, c3 = c1 + 1f;
-        return 1f + c3 * (float) Math.pow(c - 1f, 3) + c1 * (float) Math.pow(c - 1f, 2);
-    }
-
     private float getHoverAnim(String key, boolean hovered) {
         float prev = hoverAnimations.getOrDefault(key, 0f);
         float target = hovered ? 1f : 0f;
@@ -91,14 +78,12 @@ public class FriendSystemScreen extends Screen {
     private float getEffectiveScale() {
         float maxFitW = (this.width - 16f) / BASE_W;
         float maxFitH = (this.height - 16f) / BASE_H;
-        float maxAllowed = Math.max(0.60f, Math.min(1.50f, Math.min(maxFitW, maxFitH)));
-        return MathHelper.clamp(config.menuScale, 0.60f, maxAllowed);
+        float maxAllowed = Math.max(0.65f, Math.min(1.50f, Math.min(maxFitW, maxFitH)));
+        return MathHelper.clamp(config.menuScale, 0.65f, maxAllowed);
     }
     @Override
     protected void init() {
-        openAnim = 0.0f;
         tabUnderlinePos = currentTab.ordinal();
-        tabContentAnim = 0.0f;
         smoothScrollOffset = scrollOffset;
         smoothServerScrollOffset = serverScrollOffset;
         clearChildren();
@@ -115,17 +100,9 @@ public class FriendSystemScreen extends Screen {
     public void tick() {
         super.tick();
         pulsePhase += 0.14f;
-        if (openAnim < 1.0f) openAnim = Math.min(1.0f, openAnim + 0.14f);
         tabUnderlinePos += (currentTab.ordinal() - tabUnderlinePos) * 0.28f;
-        if (tabContentAnim < 1.0f) tabContentAnim = Math.min(1.0f, tabContentAnim + 0.16f);
         smoothScrollOffset += (scrollOffset - smoothScrollOffset) * 0.30f;
         smoothServerScrollOffset += (serverScrollOffset - smoothServerScrollOffset) * 0.30f;
-    }
-
-    private int rowSlideY(int rowIndex) {
-        float delay = Math.min(0.45f, rowIndex * 0.07f);
-        float t = MathHelper.clamp((tabContentAnim - delay) / Math.max(0.15f, 1.0f - delay), 0f, 1f);
-        return Math.round((1f - easeOutCubic(t)) * 7f);
     }
 
     @Override
@@ -133,23 +110,19 @@ public class FriendSystemScreen extends Screen {
         clickRegions.clear();
         MinecraftClient client = MinecraftClient.getInstance();
 
-        float openEase = easeOutCubic(openAnim);
-        float popScale = 0.94f + 0.06f * MathHelper.clamp(easeOutBack(openAnim), 0f, 1.05f);
+        context.fill(0, 0, this.width, this.height, 0x44000000);
 
-        int backdropAlpha = Math.round(0x44 * openEase);
-        context.fill(0, 0, this.width, this.height, (backdropAlpha << 24));
-
-        float scale = getEffectiveScale() * popScale;
+        float scale = getEffectiveScale();
         int scaledW = Math.round(BASE_W * scale);
         int scaledH = Math.round(BASE_H * scale);
         int screenPx = (this.width - scaledW) / 2;
-        int screenPy = (this.height - scaledH) / 2 + Math.round((1f - openEase) * 10f);
+        int screenPy = (this.height - scaledH) / 2;
 
         int vMouseX = Math.round((mouseX - screenPx) / scale);
         int vMouseY = Math.round((mouseY - screenPy) / scale);
 
         int accent = config.getAccentColor();
-        int bg = 0xF2111318;
+        int bg = 0xF5111318;
         int surface = 0xFF181B22;
         int border = 0xFF262A34;
 
@@ -169,17 +142,20 @@ public class FriendSystemScreen extends Screen {
 
         context.drawTextWithShadow(this.textRenderer, "Friends", 16, 6, 0xFFF3F4F6);
         int onlineCount = countOnlineFriends(client);
-        context.drawTextWithShadow(this.textRenderer, onlineCount + "/" + friendManager.getFriends().size(), 56, 6, 0xFF6B7280);
+        int reqCount = friendManager.getIncomingRequests().size();
+        String headerStats = onlineCount + "/" + friendManager.getFriends().size() + (reqCount > 0 ? "  (+" + reqCount + " заяв.)" : "");
+        context.drawTextWithShadow(this.textRenderer, headerStats, 56, 6, reqCount > 0 ? 0xFFFBBF24 : 0xFF6B7280);
 
         drawMinimalBtn(context, "win_dec", BASE_W - 45, 3, 13, 14, "-", false, accent, vMouseX, vMouseY, () -> {
-            config.menuScale = MathHelper.clamp(config.menuScale - 0.10f, 0.60f, 1.50f);
+            config.menuScale = MathHelper.clamp(config.menuScale - 0.10f, 0.65f, 1.50f);
             config.save();
         });
         drawMinimalBtn(context, "win_inc", BASE_W - 31, 3, 13, 14, "+", false, accent, vMouseX, vMouseY, () -> {
-            config.menuScale = MathHelper.clamp(config.menuScale + 0.10f, 0.60f, 1.50f);
+            config.menuScale = MathHelper.clamp(config.menuScale + 0.10f, 0.65f, 1.50f);
             config.save();
         });
         drawMinimalBtn(context, "win_close", BASE_W - 17, 3, 14, 14, "x", false, 0xFFEF4444, vMouseX, vMouseY, this::close);
+
         int navY = 21, navH = 17;
         context.fill(1, navY, BASE_W - 1, navY + navH, 0xFF13161C);
         context.fill(1, navY + navH, BASE_W - 1, navY + navH + 1, border);
@@ -202,7 +178,7 @@ public class FriendSystemScreen extends Screen {
             }
 
             int col = active ? 0xFFFFFFFF : UiRenderer.lerpColor(0xFF6B7280, 0xFFE5E7EB, hAnim);
-            context.drawCenteredTextWithShadow(this.textRenderer, tab.title, tx + tabW / 2, navY + 5 - Math.round(1.0f * hAnim), col);
+            context.drawCenteredTextWithShadow(this.textRenderer, tab.title, tx + tabW / 2, navY + 5, col);
 
             clickRegions.add(new ClickRegion(tx, navY, tabW, navH, () -> {
                 if (this.currentTab != tab) {
@@ -211,7 +187,6 @@ public class FriendSystemScreen extends Screen {
                     this.smoothScrollOffset = 0;
                     this.serverScrollOffset = 0;
                     this.smoothServerScrollOffset = 0;
-                    this.tabContentAnim = 0.0f;
                     this.friendInput.setVisible(tab == Tab.FRIENDS);
                 }
             }));
@@ -219,13 +194,17 @@ public class FriendSystemScreen extends Screen {
 
         int contentX = 8, contentY = 44, contentW = BASE_W - 16, contentH = BASE_H - 52;
         if (currentTab == Tab.FRIENDS) {
+            friendInput.setVisible(true);
             renderFriendsTab(context, client, contentX, contentY, contentW, contentH, vMouseX, vMouseY, accent, screenPx, screenPy, scale);
-        } else if (currentTab == Tab.HUD) {
-            renderHudTab(context, contentX, contentY, contentW, vMouseX, vMouseY, accent);
-        } else if (currentTab == Tab.PINGS) {
-            renderPingsTab(context, contentX, contentY, contentW, vMouseX, vMouseY, accent);
-        } else if (currentTab == Tab.THEMES) {
-            renderThemesTab(context, contentX, contentY, contentW, vMouseX, vMouseY, accent);
+        } else {
+            friendInput.setVisible(false);
+            if (currentTab == Tab.HUD) {
+                renderHudTab(context, contentX, contentY, contentW, vMouseX, vMouseY, accent);
+            } else if (currentTab == Tab.PINGS) {
+                renderPingsTab(context, contentX, contentY, contentW, vMouseX, vMouseY, accent);
+            } else if (currentTab == Tab.THEMES) {
+                renderThemesTab(context, contentX, contentY, contentW, vMouseX, vMouseY, accent);
+            }
         }
 
         int gx = BASE_W - 7, gy = BASE_H - 7;
@@ -242,18 +221,18 @@ public class FriendSystemScreen extends Screen {
             hudRenderer.renderSquadHud(context, client, true, screenPx, screenPy, scaledW, scaledH);
         }
     }
+
     private void renderFriendsTab(DrawContext ctx, MinecraftClient client, int x, int y, int w, int h, int mx, int my, int accent, int screenPx, int screenPy, float scale) {
-        int dy0 = rowSlideY(0);
-        int inputW = w - 62;
+        int inputW = w - 64;
         boolean focused = friendInput.isFocused();
-        ctx.fill(x, y + dy0, x + inputW, y + dy0 + 16, 0xFF181B22);
-        UiRenderer.drawRoundedOutline(ctx, x, y + dy0, inputW, 16, 0, focused ? accent : 0xFF262A34);
+        ctx.fill(x, y, x + inputW, y + 16, 0xFF181B22);
+        UiRenderer.drawRoundedOutline(ctx, x, y, inputW, 16, 0, focused ? accent : 0xFF262A34);
 
         friendInput.setX(screenPx + Math.round((x + 5) * scale));
-        friendInput.setY(screenPy + Math.round((y + dy0 + 4) * scale));
+        friendInput.setY(screenPy + Math.round((y + 4) * scale));
         friendInput.setWidth(Math.max(40, Math.round((inputW - 8) * scale)));
 
-        drawMinimalBtn(ctx, "add_friend", x + inputW + 4, y + dy0, 58, 16, "Добавить", true, accent, mx, my, () -> {
+        drawMinimalBtn(ctx, "add_friend", x + inputW + 4, y, 60, 16, "Добавить", true, accent, mx, my, () -> {
             String target = friendInput.getText().trim();
             if (!target.isEmpty()) {
                 friendManager.sendFriendRequest(target);
@@ -261,125 +240,135 @@ public class FriendSystemScreen extends Screen {
             }
         });
 
-        int dy1 = rowSlideY(1);
-        int leftW = (int) (w * 0.57f);
+        int leftW = (int) (w * 0.58f);
         int rightX = x + leftW + 6;
         int rightW = w - leftW - 6;
-        int listY = y + 21 + dy1;
+        int listY = y + 21;
         int listH = h - 21;
 
         ctx.fill(x, listY, x + leftW, listY + listH, 0xFF151820);
         UiRenderer.drawRoundedOutline(ctx, x, listY, leftW, listH, 0, 0xFF262A34);
-        ctx.drawTextWithShadow(this.textRenderer, "Список", x + 6, listY + 4, 0xFF6B7280);
+        ctx.drawTextWithShadow(this.textRenderer, "Друзья и заявки", x + 6, listY + 4, 0xFF9CA3AF);
 
-        int clipTop = screenPy + Math.round((listY + 14) * scale);
-        int clipBottom = screenPy + Math.round((listY + listH - 2) * scale);
-        int clipLeft = screenPx + Math.round((x + 2) * scale);
-        int clipRight = screenPx + Math.round((x + leftW - 2) * scale);
+        int innerTop = listY + 15;
+        int innerBottom = listY + listH - 2;
+        int clipTop = screenPy + Math.round(innerTop * scale);
+        int clipBottom = screenPy + Math.round(innerBottom * scale);
+        int clipLeft = screenPx + Math.round((x + 1) * scale);
+        int clipRight = screenPx + Math.round((x + leftW - 1) * scale);
+
+        List<String> requests = new ArrayList<>(friendManager.getIncomingRequests());
+        List<String> friends = new ArrayList<>(friendManager.getFriends());
+        int totalLeftItems = requests.size() + friends.size();
+        int maxScrollLeft = Math.max(0, totalLeftItems * 20 - (innerBottom - innerTop));
+        scrollOffset = MathHelper.clamp(scrollOffset, 0, maxScrollLeft);
+        if (maxScrollLeft == 0) smoothScrollOffset = 0;
 
         ctx.enableScissor(clipLeft, clipTop, clipRight, clipBottom);
-        int totalLeftItems = friendManager.getIncomingRequests().size() + friendManager.getFriends().size();
-        if (totalLeftItems <= 5) {
-            scrollOffset = 0;
-            smoothScrollOffset = 0;
-        }
-        int rowY = listY + 15 - Math.round(smoothScrollOffset);
+        int rowY = innerTop - Math.round(smoothScrollOffset);
 
-        for (String req : new ArrayList<>(friendManager.getIncomingRequests())) {
-            boolean rHover = mx >= x + 4 && mx <= x + leftW - 4 && my >= rowY && my <= rowY + 18;
-            float rAnim = getHoverAnim("req_" + req, rHover);
-            ctx.fill(x + 4, rowY, x + leftW - 4, rowY + 18, UiRenderer.lerpColor(0xFF1E222B, 0xFF262B36, rAnim));
-            UiRenderer.drawPlayerHead(ctx, client, req, x + 6, rowY + 3, 12);
-            ctx.drawTextWithShadow(this.textRenderer, this.textRenderer.trimToWidth(req, leftW - 72), x + 22, rowY + 5, 0xFFFDE68A);
+        for (String req : requests) {
+            if (rowY + 18 >= innerTop && rowY <= innerBottom) {
+                boolean rHover = mx >= x + 4 && mx <= x + leftW - 4 && my >= Math.max(innerTop, rowY) && my <= Math.min(innerBottom, rowY + 18);
+                float rAnim = getHoverAnim("req_" + req, rHover);
+                ctx.fill(x + 4, rowY, x + leftW - 4, rowY + 18, UiRenderer.lerpColor(0xFF242118, 0xFF2E2A1E, rAnim));
+                UiRenderer.drawPlayerHead(ctx, client, req, x + 6, rowY + 3, 12);
+                ctx.drawTextWithShadow(this.textRenderer, this.textRenderer.trimToWidth(req, leftW - 72), x + 22, rowY + 5, 0xFFFDE68A);
 
-            if (rowY + 14 >= listY + 14 && rowY <= listY + listH - 2) {
                 drawMinimalBtn(ctx, "acc_" + req, x + leftW - 46, rowY + 2, 22, 14, "Да", true, 0xFF10B981, mx, my, () -> friendManager.acceptFriendRequest(req));
                 drawMinimalBtn(ctx, "dec_" + req, x + leftW - 22, rowY + 2, 15, 14, "x", false, 0xFFEF4444, mx, my, () -> friendManager.declineFriendRequest(req));
             }
             rowY += 20;
         }
 
-        for (String friend : new ArrayList<>(friendManager.getFriends())) {
-            boolean isOnline = isPlayerOnline(client, friend);
-            boolean fHover = mx >= x + 4 && mx <= x + leftW - 4 && my >= rowY && my <= rowY + 18;
-            float fAnim = getHoverAnim("fr_" + friend, fHover);
-            ctx.fill(x + 4, rowY, x + leftW - 4, rowY + 18, UiRenderer.lerpColor(0xFF1A1E26, 0xFF222731, fAnim));
-            UiRenderer.drawPlayerHead(ctx, client, friend, x + 6, rowY + 3, 12);
-            ctx.drawTextWithShadow(this.textRenderer, this.textRenderer.trimToWidth(friend, leftW - 64), x + 22, rowY + 5, isOnline ? 0xFFF3F4F6 : 0xFF9CA3AF);
+        for (String friend : friends) {
+            if (rowY + 18 >= innerTop && rowY <= innerBottom) {
+                boolean isOnline = isPlayerOnline(client, friend);
+                boolean fHover = mx >= x + 4 && mx <= x + leftW - 4 && my >= Math.max(innerTop, rowY) && my <= Math.min(innerBottom, rowY + 18);
+                float fAnim = getHoverAnim("fr_" + friend, fHover);
+                ctx.fill(x + 4, rowY, x + leftW - 4, rowY + 18, UiRenderer.lerpColor(0xFF1A1E26, 0xFF222731, fAnim));
+                UiRenderer.drawPlayerHead(ctx, client, friend, x + 6, rowY + 3, 12);
+                ctx.drawTextWithShadow(this.textRenderer, this.textRenderer.trimToWidth(friend, leftW - 64), x + 22, rowY + 5, isOnline ? 0xFFF3F4F6 : 0xFF9CA3AF);
 
-            if (rowY + 14 >= listY + 14 && rowY <= listY + listH - 2) {
                 drawMinimalBtn(ctx, "rem_" + friend, x + leftW - 36, rowY + 2, 29, 14, "Удал", false, 0xFFEF4444, mx, my, () -> friendManager.removeFriend(friend));
             }
             rowY += 20;
         }
 
-        if (friendManager.getIncomingRequests().isEmpty() && friendManager.getFriends().isEmpty()) {
-            ctx.drawCenteredTextWithShadow(this.textRenderer, "Пусто", x + leftW / 2, listY + listH / 2 - 3, 0xFF4B5563);
+        if (requests.isEmpty() && friends.isEmpty()) {
+            ctx.drawCenteredTextWithShadow(this.textRenderer, "Список пуст", x + leftW / 2, listY + listH / 2 - 3, 0xFF4B5563);
         }
         ctx.disableScissor();
 
         ctx.fill(rightX, listY, rightX + rightW, listY + listH, 0xFF151820);
         UiRenderer.drawRoundedOutline(ctx, rightX, listY, rightW, listH, 0, 0xFF262A34);
-        ctx.drawTextWithShadow(this.textRenderer, "Сервер", rightX + 6, listY + 4, 0xFF6B7280);
+        ctx.drawTextWithShadow(this.textRenderer, "Сервер", rightX + 6, listY + 4, 0xFF9CA3AF);
 
-        int rClipLeft = screenPx + Math.round((rightX + 2) * scale);
-        int rClipRight = screenPx + Math.round((rightX + rightW - 2) * scale);
-        ctx.enableScissor(rClipLeft, clipTop, rClipRight, clipBottom);
+        int rClipLeft = screenPx + Math.round((rightX + 1) * scale);
+        int rClipRight = screenPx + Math.round((rightX + rightW - 1) * scale);
 
-        int sY = listY + 15 - Math.round(smoothServerScrollOffset);
+        List<String> serverNames = new ArrayList<>();
         if (client.getNetworkHandler() != null && client.player != null) {
             String selfName = client.player.getName().getString();
-            List<PlayerListEntry> players = new ArrayList<>(client.getNetworkHandler().getPlayerList());
-            for (PlayerListEntry entry : players) {
+            for (PlayerListEntry entry : client.getNetworkHandler().getPlayerList()) {
                 String pName = entry.getProfile().getName();
-                if (pName.equalsIgnoreCase(selfName) || friendManager.isFriend(pName)) continue;
-
-                if (sY + 16 >= listY + 12 && sY <= listY + listH) {
-                    boolean pHover = mx >= rightX + 4 && mx <= rightX + rightW - 4 && my >= sY && my <= sY + 16;
-                    float pAnim = getHoverAnim("srv_" + pName, pHover);
-                    ctx.fill(rightX + 4, sY, rightX + rightW - 4, sY + 16, UiRenderer.lerpColor(0xFF1A1E26, 0xFF222731, pAnim));
-                    UiRenderer.drawPlayerHead(ctx, client, pName, rightX + 6, sY + 2, 12);
-                    String trimmed = this.textRenderer.trimToWidth(pName, rightW - 38);
-                    ctx.drawTextWithShadow(this.textRenderer, trimmed, rightX + 21, sY + 4, 0xFFD1D5DB);
-
-                    if (sY + 14 >= listY + 14 && sY <= listY + listH - 2) {
-                        drawMinimalBtn(ctx, "inv_" + pName, rightX + rightW - 19, sY + 1, 13, 14, "+", true, accent, mx, my, () -> friendManager.sendFriendRequest(pName));
-                    }
+                if (!pName.equalsIgnoreCase(selfName) && !friendManager.isFriend(pName)) {
+                    serverNames.add(pName);
                 }
-                sY += 18;
             }
+        }
+        int maxScrollRight = Math.max(0, serverNames.size() * 18 - (innerBottom - innerTop));
+        serverScrollOffset = MathHelper.clamp(serverScrollOffset, 0, maxScrollRight);
+        if (maxScrollRight == 0) smoothServerScrollOffset = 0;
+
+        ctx.enableScissor(rClipLeft, clipTop, rClipRight, clipBottom);
+        int sY = innerTop - Math.round(smoothServerScrollOffset);
+
+        for (String pName : serverNames) {
+            if (sY + 16 >= innerTop && sY <= innerBottom) {
+                boolean pHover = mx >= rightX + 4 && mx <= rightX + rightW - 4 && my >= Math.max(innerTop, sY) && my <= Math.min(innerBottom, sY + 16);
+                float pAnim = getHoverAnim("srv_" + pName, pHover);
+                ctx.fill(rightX + 4, sY, rightX + rightW - 4, sY + 16, UiRenderer.lerpColor(0xFF1A1E26, 0xFF222731, pAnim));
+                UiRenderer.drawPlayerHead(ctx, client, pName, rightX + 6, sY + 2, 12);
+                String trimmed = this.textRenderer.trimToWidth(pName, rightW - 38);
+                ctx.drawTextWithShadow(this.textRenderer, trimmed, rightX + 21, sY + 4, 0xFFD1D5DB);
+
+                drawMinimalBtn(ctx, "inv_" + pName, rightX + rightW - 19, sY + 1, 13, 14, "+", true, accent, mx, my, () -> friendManager.sendFriendRequest(pName));
+            }
+            sY += 18;
         }
         ctx.disableScissor();
     }
+
     private void renderHudTab(DrawContext ctx, int x, int y, int w, int mx, int my, int accent) {
         int colW = (w - 4) / 2;
-        drawToggleRow(ctx, x, y + rowSlideY(0), colW, "Squad HUD", "squad", config.showSquadHud, accent, mx, my, () -> { config.showSquadHud = !config.showSquadHud; config.save(); });
-        drawToggleRow(ctx, x + colW + 4, y + rowSlideY(0), colW, "Компас", "compass", config.showCompass, accent, mx, my, () -> { config.showCompass = !config.showCompass; config.save(); });
-        drawToggleRow(ctx, x, y + 20 + rowSlideY(1), colW, "Трейсеры", "tracers", config.showTracers, accent, mx, my, () -> { config.showTracers = !config.showTracers; config.save(); });
-        drawToggleRow(ctx, x + colW + 4, y + 20 + rowSlideY(1), colW, "Уведомления", "toasts", config.showToasts, accent, mx, my, () -> { config.showToasts = !config.showToasts; config.soundNotifications = config.showToasts; config.save(); });
+        drawToggleRow(ctx, x, y, colW, "Squad HUD", "squad", config.showSquadHud, accent, mx, my, () -> { config.showSquadHud = !config.showSquadHud; config.save(); });
+        drawToggleRow(ctx, x + colW + 4, y, colW, "Компас", "compass", config.showCompass, accent, mx, my, () -> { config.showCompass = !config.showCompass; config.save(); });
+        drawToggleRow(ctx, x, y + 20, colW, "Трейсеры", "tracers", config.showTracers, accent, mx, my, () -> { config.showTracers = !config.showTracers; config.save(); });
+        drawToggleRow(ctx, x + colW + 4, y + 20, colW, "Уведомления", "toasts", config.showToasts, accent, mx, my, () -> { config.showToasts = !config.showToasts; config.soundNotifications = config.showToasts; config.save(); });
 
-        drawMinimalSlider(ctx, x, y + 44 + rowSlideY(2), w, String.format("Размер меню: %.0f%%", config.menuScale * 100f), (config.menuScale - 0.60f) / 0.90f, ActiveSlider.MENU_SCALE, accent, mx, my);
-        drawMinimalSlider(ctx, x, y + 68 + rowSlideY(3), w, String.format("Масштаб HUD: %.2fx", config.hudScale), (config.hudScale - 0.50f) / 1.30f, ActiveSlider.HUD_SCALE, accent, mx, my);
-        drawMinimalSlider(ctx, x, y + 92 + rowSlideY(4), w, String.format("Прозрачность: %.0f%%", config.hudOpacity * 100f), config.hudOpacity, ActiveSlider.HUD_OPACITY, accent, mx, my);
+        drawMinimalSlider(ctx, x, y + 44, w, String.format("Размер меню: %.0f%%", config.menuScale * 100f), (config.menuScale - 0.65f) / 0.85f, ActiveSlider.MENU_SCALE, accent, mx, my);
+        drawMinimalSlider(ctx, x, y + 68, w, String.format("Масштаб HUD: %.2fx", config.hudScale), (config.hudScale - 0.50f) / 1.30f, ActiveSlider.HUD_SCALE, accent, mx, my);
+        drawMinimalSlider(ctx, x, y + 92, w, String.format("Прозрачность: %.0f%%", config.hudOpacity * 100f), config.hudOpacity, ActiveSlider.HUD_OPACITY, accent, mx, my);
 
-        drawMinimalBtn(ctx, "reset_hud", x, y + 118 + rowSlideY(4), w, 16, "Сбросить настройки HUD", false, accent, mx, my, () -> {
+        drawMinimalBtn(ctx, "reset_hud", x, y + 118, w, 16, "Сбросить настройки HUD", false, accent, mx, my, () -> {
             config.squadHudX = 10; config.squadHudY = 38; config.hudScale = 0.90f; config.menuScale = 0.90f; config.save();
         });
     }
 
     private void renderPingsTab(DrawContext ctx, int x, int y, int w, int mx, int my, int accent) {
         int colW = (w - 4) / 2;
-        drawToggleRow(ctx, x, y + rowSlideY(0), colW, "3D-метки", "markers", config.showWorldMarkers, accent, mx, my, () -> { config.showWorldMarkers = !config.showWorldMarkers; config.save(); });
-        drawToggleRow(ctx, x + colW + 4, y + rowSlideY(0), colW, "Лучи меток", "beams", config.showPingBeams, accent, mx, my, () -> { config.showPingBeams = !config.showPingBeams; config.save(); });
-        drawToggleRow(ctx, x, y + 20 + rowSlideY(1), colW, "Стрелки краев", "offscreen", config.showOffscreenIndicators, accent, mx, my, () -> { config.showOffscreenIndicators = !config.showOffscreenIndicators; config.save(); });
-        drawToggleRow(ctx, x + colW + 4, y + 20 + rowSlideY(1), colW, "Инвайт СКМ", "mmb", config.middleClickAddFriend, accent, mx, my, () -> { config.middleClickAddFriend = !config.middleClickAddFriend; config.save(); });
+        drawToggleRow(ctx, x, y, colW, "3D-метки", "markers", config.showWorldMarkers, accent, mx, my, () -> { config.showWorldMarkers = !config.showWorldMarkers; config.save(); });
+        drawToggleRow(ctx, x + colW + 4, y, colW, "Лучи меток", "beams", config.showPingBeams, accent, mx, my, () -> { config.showPingBeams = !config.showPingBeams; config.save(); });
+        drawToggleRow(ctx, x, y + 20, colW, "Стрелки краев", "offscreen", config.showOffscreenIndicators, accent, mx, my, () -> { config.showOffscreenIndicators = !config.showOffscreenIndicators; config.save(); });
+        drawToggleRow(ctx, x + colW + 4, y + 20, colW, "Инвайт СКМ", "mmb", config.middleClickAddFriend, accent, mx, my, () -> { config.middleClickAddFriend = !config.middleClickAddFriend; config.save(); });
 
-        drawMinimalSlider(ctx, x, y + 46 + rowSlideY(2), w, String.format("Время жизни: %d сек.", config.pingLifetimeSeconds), (config.pingLifetimeSeconds - 5f) / 55f, ActiveSlider.PING_LIFETIME, accent, mx, my);
-        drawMinimalSlider(ctx, x, y + 72 + rowSlideY(3), w, String.format("Дальность: %.0f м", config.maxMarkerDistance), (float) ((config.maxMarkerDistance - 32.0) / 480.0), ActiveSlider.MARKER_DISTANCE, accent, mx, my);
+        drawMinimalSlider(ctx, x, y + 46, w, String.format("Время жизни: %d сек.", config.pingLifetimeSeconds), (config.pingLifetimeSeconds - 5f) / 55f, ActiveSlider.PING_LIFETIME, accent, mx, my);
+        drawMinimalSlider(ctx, x, y + 72, w, String.format("Дальность: %.0f м", config.maxMarkerDistance), (float) ((config.maxMarkerDistance - 32.0) / 480.0), ActiveSlider.MARKER_DISTANCE, accent, mx, my);
 
         String hint = InputHandler.getRadialKeyLabel() + " — колесо  •  " + InputHandler.getPingKeyLabel() + " — метка  •  " + InputHandler.getDangerPingKeyLabel() + " — опасность";
-        ctx.drawCenteredTextWithShadow(this.textRenderer, this.textRenderer.trimToWidth(hint, w), x + w / 2, y + 102 + rowSlideY(4), 0xFF6B7280);
-        ctx.drawCenteredTextWithShadow(this.textRenderer, "Лимит: 5 меток за 10 сек.", x + w / 2, y + 114 + rowSlideY(4), 0xFF4B5563);
+        ctx.drawCenteredTextWithShadow(this.textRenderer, this.textRenderer.trimToWidth(hint, w), x + w / 2, y + 102, 0xFF6B7280);
+        ctx.drawCenteredTextWithShadow(this.textRenderer, "Лимит: 5 меток за 10 сек.", x + w / 2, y + 114, 0xFF4B5563);
     }
 
     private void renderThemesTab(DrawContext ctx, int x, int y, int w, int mx, int my, int accent) {
@@ -388,27 +377,26 @@ public class FriendSystemScreen extends Screen {
         for (int i = 0; i < presets.size(); i++) {
             ModConfig.ThemePreset p = presets.get(i);
             int cx = x + (i % 2) * (cardW + 4);
-            int cy = y + (i / 2) * 22 + rowSlideY(i / 2);
+            int cy = y + (i / 2) * 22;
             boolean selected = !config.customAccentEnabled && config.themePreset == p;
             boolean hover = mx >= cx && mx <= cx + cardW && my >= cy && my <= cy + 19;
             float hAnim = getHoverAnim("theme_" + p.name(), hover);
 
-            int liftY = cy - Math.round(1.0f * hAnim);
             int borderCol = selected ? p.accentPrimary : UiRenderer.lerpColor(0xFF262A34, 0xFF4B5563, hAnim);
-            ctx.fill(cx, liftY, cx + cardW, liftY + 19, selected ? 0xFF212630 : UiRenderer.lerpColor(0xFF181B22, 0xFF1E222B, hAnim));
-            UiRenderer.drawRoundedOutline(ctx, cx, liftY, cardW, 19, 0, borderCol);
+            ctx.fill(cx, cy, cx + cardW, cy + 19, selected ? 0xFF212630 : UiRenderer.lerpColor(0xFF181B22, 0xFF1E222B, hAnim));
+            UiRenderer.drawRoundedOutline(ctx, cx, cy, cardW, 19, 0, borderCol);
 
-            ctx.fill(cx + 5, liftY + 5, cx + 14, liftY + 14, p.accentPrimary);
-            ctx.drawTextWithShadow(this.textRenderer, p.label, cx + 19, liftY + 6, selected ? 0xFFFFFFFF : 0xFFD1D5DB);
+            ctx.fill(cx + 5, cy + 5, cx + 14, cy + 14, p.accentPrimary);
+            ctx.drawTextWithShadow(this.textRenderer, p.label, cx + 19, cy + 6, selected ? 0xFFFFFFFF : 0xFFD1D5DB);
 
-            clickRegions.add(new ClickRegion(cx, liftY, cardW, 19, () -> {
+            clickRegions.add(new ClickRegion(cx, cy, cardW, 19, () -> {
                 config.themePreset = p;
                 config.customAccentEnabled = false;
                 config.save();
             }));
         }
 
-        drawMinimalSlider(ctx, x, y + 72 + rowSlideY(3), w, "Свой акцент", hueFromColor(config.customAccentColor), ActiveSlider.CUSTOM_HUE, accent, mx, my);
+        drawMinimalSlider(ctx, x, y + 72, w, "Свой акцент", hueFromColor(config.customAccentColor), ActiveSlider.CUSTOM_HUE, accent, mx, my);
     }
 
     private void drawMinimalBtn(DrawContext ctx, String id, int x, int y, int w, int h, String label, boolean primary, int accent, int mx, int my, Runnable action) {
@@ -416,11 +404,11 @@ public class FriendSystemScreen extends Screen {
         float hAnim = getHoverAnim("btn_" + id, hover);
         int bg = primary ? UiRenderer.lerpColor(UiRenderer.withAlpha(accent, 0xCC), accent, hAnim) : UiRenderer.lerpColor(0xFF1E222B, 0xFF2B313D, hAnim);
         int textCol = primary ? 0xFF0B0E14 : UiRenderer.lerpColor(0xFFD1D5DB, 0xFFFFFFFF, hAnim);
-        int drawY = y - Math.round(0.8f * hAnim);
-        ctx.fill(x, drawY, x + w, drawY + h, bg);
-        ctx.drawCenteredTextWithShadow(this.textRenderer, label, x + w / 2, drawY + (h - 8) / 2, textCol);
-        clickRegions.add(new ClickRegion(x, drawY, w, h, action));
+        ctx.fill(x, y, x + w, y + h, bg);
+        ctx.drawCenteredTextWithShadow(this.textRenderer, label, x + w / 2, y + (h - 8) / 2, textCol);
+        clickRegions.add(new ClickRegion(x, y, w, h, action));
     }
+
     private void drawToggleRow(DrawContext ctx, int x, int y, int w, String title, String key, boolean value, int accent, int mx, int my, Runnable onToggle) {
         int h = 17;
         boolean hover = mx >= x && mx <= x + w && my >= y && my <= y + h;
@@ -450,7 +438,7 @@ public class FriendSystemScreen extends Screen {
         UiRenderer.drawProgressBar(ctx, trackX, trackY, trackW, trackH, clamped, accent, accent);
 
         int knobX = trackX + Math.round(trackW * clamped) - 2;
-        ctx.fill(knobX, y + 12 - Math.round(1.0f * sAnim), knobX + 5, y + 19 + Math.round(1.0f * sAnim), 0xFFFFFFFF);
+        ctx.fill(knobX, y + 12, knobX + 5, y + 19, 0xFFFFFFFF);
 
         clickRegions.add(new ClickRegion(trackX - 3, y, trackW + 6, h, () -> {
             this.draggingSlider = sliderId;
@@ -464,7 +452,7 @@ public class FriendSystemScreen extends Screen {
         if (draggingSlider == ActiveSlider.NONE || sliderW <= 0) return;
         float norm = MathHelper.clamp((float) ((virtualMouseX - sliderX) / sliderW), 0f, 1f);
         switch (draggingSlider) {
-            case MENU_SCALE -> config.menuScale = 0.60f + norm * 0.90f;
+            case MENU_SCALE -> config.menuScale = 0.65f + norm * 0.85f;
             case HUD_SCALE -> config.hudScale = 0.50f + norm * 1.30f;
             case HUD_OPACITY -> config.hudOpacity = Math.max(0.35f, norm);
             case PING_LIFETIME -> config.pingLifetimeSeconds = Math.round(5 + norm * 55);
@@ -515,7 +503,7 @@ public class FriendSystemScreen extends Screen {
             if (resizingMenu) {
                 float halfSpanX = Math.abs((float) mouseX - this.width / 2f);
                 float halfSpanY = Math.abs((float) mouseY - this.height / 2f);
-                config.menuScale = MathHelper.clamp(Math.max((halfSpanX * 2f) / BASE_W, (halfSpanY * 2f) / BASE_H), 0.60f, 1.50f);
+                config.menuScale = MathHelper.clamp(Math.max((halfSpanX * 2f) / BASE_W, (halfSpanY * 2f) / BASE_H), 0.65f, 1.50f);
                 return true;
             }
             if (draggingSlider != ActiveSlider.NONE) {
@@ -549,7 +537,7 @@ public class FriendSystemScreen extends Screen {
             float scale = getEffectiveScale();
             int screenPx = (this.width - Math.round(BASE_W * scale)) / 2;
             int vMouseX = Math.round((float) ((mouseX - screenPx) / scale));
-            int splitX = 8 + (int) ((BASE_W - 16) * 0.57f);
+            int splitX = 8 + (int) ((BASE_W - 16) * 0.58f);
 
             if (vMouseX >= splitX) {
                 serverScrollOffset = Math.max(0, serverScrollOffset - (int) (verticalAmount * 18));
