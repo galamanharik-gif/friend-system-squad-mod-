@@ -27,6 +27,7 @@ public class FriendManager {
     private final Queue<String> backgroundQueue = new ConcurrentLinkedQueue<>();
     private long lastWhisperSentMs = 0L;
     public static volatile long lastModAutoWhisperMs = 0L;
+    public static volatile long muteServerPopUntilMs = 0L;
     private static final long PRIORITY_COOLDOWN_MS = 350L;
     private static final long BACKGROUND_COOLDOWN_MS = 2500L;
     private int tickCounter = 0;
@@ -70,7 +71,6 @@ public class FriendManager {
         }
         return false;
     }
-
     public void sendFriendRequest(String targetName) {
         if (targetName == null || targetName.isBlank()) return;
         String clean = targetName.trim();
@@ -113,6 +113,7 @@ public class FriendManager {
         config.save();
         toastManager.push("Друг удалён", clean, clean, 0xFFEF4444);
     }
+
     public void sendSafeWhisper(String targetPlayer, String type, String data) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null || client.getNetworkHandler() == null) return;
@@ -151,7 +152,6 @@ public class FriendManager {
             if (online) sendSafeWhisper(friend, type, data);
         }
     }
-
     public void handleIncomingSafePacket(String type, String sender, String payload) {
         if (sender == null || type == null) return;
         String cleanSender = sender.trim();
