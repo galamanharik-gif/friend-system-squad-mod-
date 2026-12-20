@@ -32,14 +32,22 @@ public class ChatHudMixin {
         String lower = cleanText.toLowerCase();
 
         long sinceModWhisper = System.currentTimeMillis() - FriendManager.lastModAutoWhisperMs;
-        if (sinceModWhisper >= 0 && sinceModWhisper <= 3000L) {
+        if (sinceModWhisper >= 0 && sinceModWhisper <= 3500L) {
             if (lower.contains("подождите! команда будет доступна")
-                    || lower.contains("до выполнения команды осталось")
-                    || lower.contains("в режиме afk")
+                    || lower.contains("до выполнения команды осталось")) {
+                FriendManager.muteServerPopUntilMs = System.currentTimeMillis() + 350L;
+                if (FriendSystemModClient.getFriendManager() != null) {
+                    FriendSystemModClient.getFriendManager().notifyServerCommandBlocked();
+                }
+                ci.cancel();
+                return;
+            }
+            if (lower.contains("в режиме afk")
                     || lower.contains("может не увидеть сообщение")
                     || lower.contains("запрещенный айпи") || lower.contains("запрещённый айпи")
                     || lower.contains("игрок не в сети") || lower.contains("не найден")
                     || lower.contains("отключил личные сообщения")) {
+                FriendManager.muteServerPopUntilMs = System.currentTimeMillis() + 350L;
                 ci.cancel();
                 return;
             }
@@ -52,6 +60,8 @@ public class ChatHudMixin {
 
         Matcher matcher = SAFE_FSM_PACKET.matcher(cleanText);
         if (matcher.find()) {
+            FriendManager.muteServerPopUntilMs = System.currentTimeMillis() + 350L;
+
             String type = matcher.group(1).trim();
             String sender = matcher.group(2).trim();
             String payload = matcher.group(3) != null ? matcher.group(3).trim() : "";
