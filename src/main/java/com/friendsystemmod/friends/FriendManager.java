@@ -26,15 +26,25 @@ public class FriendManager {
     private final Queue<String> priorityQueue = new ConcurrentLinkedQueue<>();
     private final Queue<String> backgroundQueue = new ConcurrentLinkedQueue<>();
     private long lastWhisperSentMs = 0L;
+    private static volatile String lastSentPriorityCmd = null;
     public static volatile long lastModAutoWhisperMs = 0L;
     public static volatile long muteServerPopUntilMs = 0L;
-    private static final long PRIORITY_COOLDOWN_MS = 350L;
-    private static final long BACKGROUND_COOLDOWN_MS = 2500L;
+    private static final long SERVER_CMD_COOLDOWN_MS = 2600L;
+    private static final long BACKGROUND_COOLDOWN_MS = 4000L;
     private int tickCounter = 0;
 
     public FriendManager(ModConfig config, ToastManager toastManager) {
         this.config = config;
         this.toastManager = toastManager;
+    }
+
+    public void notifyServerCommandBlocked() {
+        // Если сервер заблокировал команду из-за КД — ставим последнюю метку обратно в очередь на повторную отправку
+        lastWhisperSentMs = System.currentTimeMillis();
+        if (lastSentPriorityCmd != null && !priorityQueue.contains(lastSentPriorityCmd)) {
+            priorityQueue.offer(lastSentPriorityCmd);
+            lastSentPriorityCmd = null;
+        }
     }
 
     public static String encodeNumbersToLetters(String input) {
@@ -71,6 +81,7 @@ public class FriendManager {
         }
         return false;
     }
+
     public void sendFriendRequest(String targetName) {
         if (targetName == null || targetName.isBlank()) return;
         String clean = targetName.trim();
@@ -126,9 +137,11 @@ public class FriendManager {
         long now = System.currentTimeMillis();
 
         if (type.equals(PREFIX_PING) || type.equals(PREFIX_REQ) || type.equals(PREFIX_ACC)) {
-            if (now - lastWhisperSentMs >= PRIORITY_COOLDOWN_MS && priorityQueue.isEmpty()) {
+            backgroundQueue.clear(); // Очищаем фоновый HP, чтобы не мешал метке
+            if (now - lastWhisperSentMs >= SERVER_CMD_COOLDOWN_MS && priorityQueue.isEmpty()) {
                 lastModAutoWhisperMs = now;
                 lastWhisperSentMs = now;
+                lastSentPriorityCmd = cmd;
                 client.getNetworkHandler().sendChatCommand(cmd);
             } else {
                 priorityQueue.removeIf(q -> type.equals(PREFIX_PING) && q.startsWith("msg " + targetPlayer + " " + PREFIX_PING));
@@ -137,8 +150,8 @@ public class FriendManager {
             return;
         }
 
-        backgroundQueue.removeIf(q -> q.startsWith("msg " + targetPlayer + " " + PREFIX_HP));
-        if (backgroundQueue.size() < 6) {
+        if (priorityQueue.isEmpty() && backgroundQueue.size() < 4) {
+            backgroundQueue.removeIf(q -> q.startsWith("msg " + targetPlayer + " " + PREFIX_HP));
             backgroundQueue.offer(cmd);
         }
     }
@@ -152,85 +165,99 @@ public class FriendManager {
             if (online) sendSafeWhisper(friend, type, data);
         }
     }
-    public void handleIncomingSafePacket(String type, String sender, String payload) {
-        if (sender == null || type == null) return;
-        String cleanSender = sender.trim();
 
-        if (type.equals(PREFIX_REQ)) {
-            if (outgoingRequests.stream().anyMatch(r -> r.equalsIgnoreCase(cleanSender))) {
-                if (!isFriend(cleanSender)) {
-                    config.friends.add(cleanSender);
-                    config.save();
+package com.friendsystemmod.mixin;
+
+import com.friendsystemmod.FriendSystemModClient;
+import com.friendsystemmod.friends.FriendManager;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.hud.ChatHud;
+import net.minecraft.text.Text;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+@Mixin(ChatHud.class)
+public class ChatHudMixin {
+
+    private static final Pattern SAFE_FSM_PACKET = Pattern.compile("\\b(fsmreq|fsmacc|fsmhp|fsmping)\\s+([A-Za-z0-9_]{2,16})(?:\\s+(.+))?$");
+    private static String lastProcessedPacket = "";
+    private static long lastProcessedTimeMs = 0L;
+
+    @Inject(
+            method = "addMessage(Lnet/minecraft/text/Text;)V",
+            at = @At("HEAD"),
+            cancellable = true
+    )
+    private void friendsystemmod$interceptProtocolWhispers(Text message, CallbackInfo ci) {
+        if (message == null) return;
+
+        String cleanText = message.getString().replaceAll("§.", "").trim();
+        String lower = cleanText.toLowerCase();
+
+        long sinceModWhisper = System.currentTimeMillis() - FriendManager.lastModAutoWhisperMs;
+        if (sinceModWhisper >= 0 && sinceModWhisper <= 3500L) {
+            if (lower.contains("подождите! команда будет доступна")
+                    || lower.contains("до выполнения команды осталось")) {
+                FriendManager.muteServerPopUntilMs = System.currentTimeMillis() + 350L;
+                if (FriendSystemModClient.getFriendManager() != null) {
+                    FriendSystemModClient.getFriendManager().notifyServerCommandBlocked();
                 }
-                incomingRequests.removeIf(r -> r.equalsIgnoreCase(cleanSender));
-                outgoingRequests.removeIf(r -> r.equalsIgnoreCase(cleanSender));
-                sendSafeWhisper(cleanSender, PREFIX_ACC, "");
-                toastManager.push("Новый друг!", cleanSender + " теперь в отряде", cleanSender, 0xFF10B981);
+                ci.cancel();
                 return;
             }
-            if (!isFriend(cleanSender) && incomingRequests.stream().noneMatch(r -> r.equalsIgnoreCase(cleanSender))) {
-                incomingRequests.add(cleanSender);
-                toastManager.push("Заявка в друзья", cleanSender + " (Right Alt)", cleanSender, 0xFFFBBF24);
+            if (lower.contains("в режиме afk")
+                    || lower.contains("может не увидеть сообщение")
+                    || lower.contains("запрещенный айпи") || lower.contains("запрещённый айпи")
+                    || lower.contains("игрок не в сети") || lower.contains("не найден")
+                    || lower.contains("отключил личные сообщения")) {
+                FriendManager.muteServerPopUntilMs = System.currentTimeMillis() + 350L;
+                ci.cancel();
+                return;
             }
+        }
+
+        if (!cleanText.contains("fsmreq ") && !cleanText.contains("fsmacc ")
+                && !cleanText.contains("fsmhp ") && !cleanText.contains("fsmping ")) {
             return;
         }
-        if (type.equals(PREFIX_ACC)) {
-            if (!isFriend(cleanSender)) {
-                config.friends.add(cleanSender);
-                config.save();
-            }
-            incomingRequests.removeIf(r -> r.equalsIgnoreCase(cleanSender));
-            outgoingRequests.removeIf(r -> r.equalsIgnoreCase(cleanSender));
-            toastManager.push("Заявка принята!", cleanSender + " теперь друг", cleanSender, 0xFF10B981);
-            return;
-        }
-        if (type.equals(PREFIX_HP)) {
-            String cleanData = payload.split("\\s+")[0];
-            List<String> parts = Arrays.asList(cleanData.split("_"));
-            if (parts.size() >= 5) {
-                try {
-                    float hp = Float.parseFloat(decodeLettersToNumbers(parts.get(0)));
-                    float maxHp = Float.parseFloat(decodeLettersToNumbers(parts.get(1)));
-                    double x = Double.parseDouble(decodeLettersToNumbers(parts.get(2)));
-                    double y = Double.parseDouble(decodeLettersToNumbers(parts.get(3)));
-                    double z = Double.parseDouble(decodeLettersToNumbers(parts.get(4)));
-                    telemetryMap.put(cleanSender, new FriendTelemetry(cleanSender, hp, maxHp, x, y, z, System.currentTimeMillis()));
-                } catch (NumberFormatException ignored) {}
-            }
-        }
-    }
 
-    public void tick(MinecraftClient client) {
-        if (client.player == null) return;
-        tickCounter++;
-        long now = System.currentTimeMillis();
+        Matcher matcher = SAFE_FSM_PACKET.matcher(cleanText);
+        if (matcher.find()) {
+            FriendManager.muteServerPopUntilMs = System.currentTimeMillis() + 350L;
 
-        if (!priorityQueue.isEmpty() && now - lastWhisperSentMs >= PRIORITY_COOLDOWN_MS) {
-            String cmd = priorityQueue.poll();
-            if (cmd != null && client.getNetworkHandler() != null) {
-                lastModAutoWhisperMs = now;
-                lastWhisperSentMs = now;
-                client.getNetworkHandler().sendChatCommand(cmd);
+            String type = matcher.group(1).trim();
+            String sender = matcher.group(2).trim();
+            String payload = matcher.group(3) != null ? matcher.group(3).trim() : "";
+
+            long now = System.currentTimeMillis();
+            String dedupKey = type + ":" + sender + ":" + payload;
+            if (dedupKey.equals(lastProcessedPacket) && now - lastProcessedTimeMs < 500L) {
+                ci.cancel();
+                return;
             }
-        } else if (priorityQueue.isEmpty() && !backgroundQueue.isEmpty() && now - lastWhisperSentMs >= BACKGROUND_COOLDOWN_MS) {
-            String cmd = backgroundQueue.poll();
-            if (cmd != null && client.getNetworkHandler() != null) {
-                lastModAutoWhisperMs = now;
-                lastWhisperSentMs = now;
-                client.getNetworkHandler().sendChatCommand(cmd);
+            lastProcessedPacket = dedupKey;
+            lastProcessedTimeMs = now;
+
+            MinecraftClient client = MinecraftClient.getInstance();
+            String myName = (client.player != null) ? client.player.getName().getString() : "";
+
+            if (!sender.equalsIgnoreCase(myName)) {
+                FriendManager fm = FriendSystemModClient.getFriendManager();
+                if (fm != null) {
+                    if (type.equals("fsmping") && FriendSystemModClient.getPingManager() != null) {
+                        FriendSystemModClient.getPingManager().receiveRemotePing(sender, payload);
+                    } else {
+                        fm.handleIncomingSafePacket(type, sender, payload);
+                    }
+                }
             }
-        }
 
-        if (tickCounter % 200 == 0 && !config.friends.isEmpty()) {
-            String rawNums = String.format(Locale.ROOT, "%.1f_%.1f_%.1f_%.1f_%.1f",
-                    client.player.getHealth() + client.player.getAbsorptionAmount(),
-                    client.player.getMaxHealth(),
-                    client.player.getX(), client.player.getY(), client.player.getZ());
-            broadcastSafeToFriends(PREFIX_HP, encodeNumbersToLetters(rawNums));
+            ci.cancel();
         }
-        telemetryMap.values().removeIf(t -> now - t.lastSeenMs() > 20_000L);
-    }
-
-    public void playNotificationSound(MinecraftClient client, boolean friendAlert) {
     }
 }
